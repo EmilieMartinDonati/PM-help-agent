@@ -1,0 +1,28 @@
+/**
+ * Measures the triage on the annotated demo data (68 feedbacks with their
+ * expected answer), with the LLM if a key is set, otherwise with the rules.
+ * Uses the default rules (the Agent tab's rules live in the database: use the
+ * "Tester" button there to measure them).
+ *
+ *   npm run eval:triage              # LLM (GROQ_API_KEY / MISTRAL_API_KEY), else rules
+ *   npm run eval:triage -- --rules   # force the rule-based triage
+ */
+import { buildRuleSet, defaultTriageSettings } from "../app/agent/_lib/rules";
+import { evaluateTriage } from "../app/agent/_lib/triage-eval";
+import { mockModules } from "../app/configuration/_lib/mock-modules";
+import { criticalThreshold } from "../app/issues/_lib/triage-rules";
+import { resolveModel } from "../lib/llm";
+import { withLlmScope } from "../lib/llm-usage";
+
+const resolved = process.argv.includes("--rules") ? null : resolveModel();
+const ruleSet = buildRuleSet("triage", defaultTriageSettings(criticalThreshold()), []);
+const r = await withLlmScope("eval_triage", () => evaluateTriage(mockModules, ruleSet, resolved));
+
+const pct = (n: number, d: number) => `${n}/${d} (${Math.round((n / d) * 100)} %)`;
+console.log(`Tri : ${r.mode} · seuil de criticité ${ruleSet.settings!.criticalThreshold} · ${r.total} feedbacks · ${r.durationMs} ms`);
+console.log(`  Bug oui/non        ${pct(r.bug, r.total)}`);
+console.log(`  Demande oui/non    ${pct(r.request, r.total)}`);
+console.log(`  Critique oui/non   ${pct(r.critical, r.total)}`);
+console.log(`  Bon module (bugs)  ${pct(r.module, r.bugs)}`);
+if (resolved) console.log(`  Tokens             ${r.inputTokens} en entrée + ${r.outputTokens} en sortie`);
+if (r.mistakes.length) console.log(`\nErreurs :\n  ${r.mistakes.join("\n  ")}`);

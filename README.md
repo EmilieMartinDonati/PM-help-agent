@@ -196,11 +196,66 @@ Covers the channel adapters (Trustpilot, Gorgias, email), the triage rules (what
 
 ## Data model
 
-- `modules`: name, description, criticity (1–10), last update date, position
-- `features`: same fields, plus `module_id` pointing to its module (deleted with it)
+All tables live in `public`, with row-level security on (read-only for signed-in users). The app writes with the server-side secret key. Without Supabase, the same data is kept in memory (demo mode). Schema: `supabase/migrations/`; TypeScript types (written by hand, keep them in sync): `lib/supabase/database.types.ts`.
 
-Supabase returns modules with their features nested: `select('*, features(*)')`.
+```
+modules 1─n features            (feedbacks and evolutions point to a module / feature)
 
-## Before going to production
+feedbacks n─n evolutions        (through evolution_feedbacks, with the quoted excerpt)
+feedbacks ──> feedbacks         (alert_grouped_with: duplicate of an earlier bug report)
+evolutions ──> analysis_runs    (last_run_id)
+evolutions 1─n user_stories n─1 personas
+evolutions 1─1 story_briefs     (writing status of the stories)
+```
 
-The save goes through a Server Function that uses the secret key, so for now anyone who can reach the site can change the configuration. Add sign-in (Supabase Auth), check the user in `app/configuration/actions.ts`, then switch reads and writes to the user client in `lib/supabase/server.ts` so RLS applies.
+### Configuration (set by the product owner)
+
+| Table | What it holds |
+| --- | --- |
+| `modules` | Name, description, criticity (1–10), last update date, position. |
+| `features` | Same fields, plus `module_id` (deleted with its module). Read nested: `select('*, features(*)')`; saved in one transaction by the `save_configuration(payload)` function. |
+| `personas` | Name, description, position: the "As a…" of user stories. |
+| `product_strategy` | A single row (`id = true`): the six-month strategy (free text), its start month (`period_start`), and the email domains of premium customers (`premium_domains`). |
+
+### Feedbacks (Issues tab)
+
+| Table | What it holds |
+| --- | --- |
+| `feedbacks` | One customer message: `source` (email, trustpilot, gorgias), `external_id` (unique per source), author name and email, subject, body, rating, `received_at`, `source_url`, `raw` payload. |
+| | Triage, set by the code from the LLM's answer: `triaged_at`, `is_bug`, `is_feature_request`, `module_id`, `feature_id`, `is_blocking`, `is_critical`, `bug_summary`, `bug_status`, `triage_rules_version`. |
+| | Alerts: `alerted_at`, `alert_grouped_with` (the earlier report of the same bug). Analysis: `analyzed`. |
+| `email_sync_state` | Where the Gmail sync stopped, per mailbox. |
+
+### Evolutions (grouped feature requests)
+
+| Table | What it holds |
+| --- | --- |
+| `evolutions` | Title, problem, summary, `kind` (new_feature, improvement, already_exists), `module_id`, `feature_id`, `status` (to_review, accepted, rejected, shipped). |
+| | RICE: `rice_reach` (null = number of requests), `rice_impact`, `rice_confidence`, `rice_effort`, `rice_rationale`, `rice_signals` (what the LLM read; impact and confidence are computed from it), `po_edited_fields` (never overwritten by an analysis). |
+| | Strategy: `strategic_fit` (aligned, neutral, off), `strategic_fit_reason`, `strategy_version` (the strategy text it was judged on). |
+| `evolution_feedbacks` | Link evolution ↔ feedback, with the quoted excerpt and the analysis run that made it. |
+| `analysis_runs` | One analysis (button or cron): trigger, status, model, counts, tokens, `rules_version`, error. |
+
+The priority score is not stored: it is computed on display from the RICE values, the criticity, the premium requests and the formula in `agent_settings.formula`.
+
+### User stories
+
+| Table | What it holds |
+| --- | --- |
+| `user_stories` | One story per accepted evolution: `persona_id` / `persona_name`, `body` (the full text, edited by the PO), `status` (draft, validated, synced), `hypothesis` ("to dig"), `po_edited`, `model`. The `need`, `benefit`, `development`, `acceptance_criteria`, `out_of_scope`, `open_questions` columns come from the first version and are no longer filled. |
+| `story_briefs` | Per evolution, only the writing status is used now (`status`: pending, running, ready, failed, and `error`). |
+
+### Agent rules (Agent tab)
+
+| Table | What it holds |
+| --- | --- |
+| `agent_settings` | One row per scope. Triage: `critical_threshold`, `always_critical_module_ids`, `blocking_keywords`. Analysis: `formula` (weights of the priority formula; null = classic RICE). |
+| `agent_rules` | Plain-text instructions added to the prompt: scope (triage, analysis), text, author (product_owner, customer_service), enabled, position. |
+| `agent_rule_snapshots` | The content of each rules version, so any triage or analysis can be traced back to the rules it used. |
+
+### Observability
+
+| Table | What it holds |
+| --- | --- |
+| `llm_calls` | One row per LLM call, written by `trackLlm` (`lib/llm-usage.ts`): `usage`, `model`, `started_at`, `finished_at`, `duration_ms`, input / cached input / output tokens, `success`, `error`, `metadata` (e.g. `items`). The cost is computed in code from `lib/llm-pricing.ts`. |
+| `eval_runs` | Results of the RICE evaluation against the golden dataset (Agent → Qualité): model, number of runs, `result` (JSON), status. |

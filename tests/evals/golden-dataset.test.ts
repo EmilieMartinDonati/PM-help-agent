@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
-import { defaultGoldenDataset, needKey } from "@/app/agent/_lib/golden";
-import { datasetFromRows, feedbackToRow, needToRow } from "@/app/agent/_lib/golden-rows";
-import { evaluateRice } from "@/app/agent/_lib/rice-eval";
-import { evaluateTriage } from "@/app/agent/_lib/triage-eval";
+import { defaultGoldenDataset, needKey } from "@/app/quality/_lib/golden/golden";
+import { datasetFromRows, feedbackToRow, needToRow } from "@/app/quality/_lib/golden/golden-rows";
+import { evaluateRice } from "@/app/quality/_lib/analysis/rice-eval";
+import { evaluateTriage } from "@/app/quality/_lib/triage/triage-eval";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 
 describe("golden dataset", () => {

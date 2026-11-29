@@ -1,22 +1,28 @@
 /*
- * Configurable priority formula (Agent → Analyse).
+ * Configurable priority formula (Paramétrage → RICE).
  *
- *   score = Reach^a × Impact^b × Confiance^c × Criticité^d × Alignement^e ÷ Effort^f
+ *   score = Reach^a × Impact^b × Confiance^c × Criticité^d × Alignement^e × Churn^g ÷ Effort^f
  *
  * Weights are exponents: 0 ignores a factor, 1 is plain RICE, 0.5 softens it,
  * 2 doubles its influence. Multiplying by a constant would not change the
  * ranking, which is why the weight cannot be a simple "× 0.5".
  * Premium customers weigh inside Reach: a premium request counts N times.
+ * Alignment and churn risk are levels, each turned into a coefficient set by
+ * the team (×1.5 aligned, ×2 churn from a premium customer…), then raised to
+ * their weight like the other factors.
  */
 
-export type FactorKey = "reach" | "impact" | "confidence" | "criticity" | "alignment" | "effort";
+export type FactorKey = "reach" | "impact" | "confidence" | "criticity" | "alignment" | "churn" | "effort";
 export type Alignment = "aligned" | "neutral" | "off";
+/** none: no request at risk; churn: at least one; premium: at least one from a premium customer. */
+export type ChurnLevel = "none" | "churn" | "premium";
 
 export interface FormulaConfig {
   weights: Record<FactorKey, number>;
   /** How many times a request from a premium customer counts in Reach. */
   premiumMultiplier: number;
   alignmentCoefficients: Record<Alignment, number>;
+  churnCoefficients: Record<ChurnLevel, number>;
 }
 
 export interface FormulaInput {
@@ -29,6 +35,9 @@ export interface FormulaInput {
   criticity: number | null;
   /** null = not classified yet (neutral). */
   alignment: Alignment | null;
+  /** Requests from a customer at risk of leaving (flagged by the triage), and those of them from a premium customer. Missing = none. */
+  churnRequests?: number;
+  premiumChurnRequests?: number;
 }
 
 export const WEIGHT_CHOICES = [0, 0.5, 1, 1.5, 2] as const;
@@ -40,16 +49,24 @@ export const FACTORS: { key: FactorKey; label: string; hint: string; divides?: b
   { key: "confidence", label: "Confiance", hint: "Certitude de l'estimation (50 à 100 %)" },
   { key: "criticity", label: "Criticité", hint: "Place de la fonctionnalité dans le produit (Configuration), ramenée autour de 1" },
   { key: "alignment", label: "Alignement", hint: "Avec les priorités du semestre (Configuration → Stratégie)" },
+  { key: "churn", label: "Risque de churn", hint: "Au moins une demande d'un client qui menace de partir (repéré au tri), plus fort s'il est premium" },
   { key: "effort", label: "Effort", hint: "Semaines-personne, au dénominateur", divides: true },
 ];
 
 export const CLASSIC_RICE: FormulaConfig = {
-  weights: { reach: 1, impact: 1, confidence: 1, criticity: 0, alignment: 0, effort: 1 },
+  weights: { reach: 1, impact: 1, confidence: 1, criticity: 0, alignment: 0, churn: 0, effort: 1 },
   premiumMultiplier: 1,
   alignmentCoefficients: { aligned: 1.5, neutral: 1, off: 0.7 },
+  churnCoefficients: { none: 1, churn: 1.5, premium: 2 },
 };
 
 export const ALIGNMENT_LABELS: Record<Alignment, string> = { aligned: "Alignée", neutral: "Neutre", off: "Hors priorités" };
+export const CHURN_LABELS: Record<ChurnLevel, string> = { none: "Aucun risque", churn: "Risque de churn", premium: "Risque de churn premium" };
+
+export function churnLevel(input: Pick<FormulaInput, "churnRequests" | "premiumChurnRequests">): ChurnLevel {
+  if ((input.premiumChurnRequests ?? 0) > 0) return "premium";
+  return (input.churnRequests ?? 0) > 0 ? "churn" : "none";
+}
 
 export interface FormulaTerm {
   key: FactorKey;
@@ -81,6 +98,7 @@ export function formulaTerms(input: FormulaInput, config: FormulaConfig): Formul
       input.alignment === null
         ? { base: 1, detail: "pas encore classée", neutral: true }
         : { base: config.alignmentCoefficients[input.alignment], detail: `${ALIGNMENT_LABELS[input.alignment]} → ×${fmt(config.alignmentCoefficients[input.alignment])}`, neutral: false },
+    churn: churnTerm(input, config),
     effort: { base: input.effort, detail: `${fmt(input.effort)} sem.`, neutral: false },
   };
   return FACTORS.filter((f) => config.weights[f.key] > 0).map((f) => {
@@ -88,6 +106,14 @@ export function formulaTerms(input: FormulaInput, config: FormulaConfig): Formul
     const weight = config.weights[f.key];
     return { key: f.key, label: f.label, base, weight, value: Math.pow(Math.max(base, 0.01), weight), detail, neutral };
   });
+}
+
+function churnTerm(input: FormulaInput, config: FormulaConfig): { base: number; detail: string; neutral: boolean } {
+  const level = churnLevel(input);
+  const coef = config.churnCoefficients[level];
+  if (level === "none") return { base: coef, detail: "aucune demande à risque", neutral: false };
+  const n = level === "premium" ? (input.premiumChurnRequests ?? 0) : (input.churnRequests ?? 0);
+  return { base: coef, detail: `${n} demande${n > 1 ? "s" : ""} à risque${level === "premium" ? " premium" : ""} → ×${fmt(coef)}`, neutral: false };
 }
 
 export function formulaScore(input: FormulaInput, config: FormulaConfig): number {
@@ -115,7 +141,12 @@ const nearest = (n: number, choices: readonly number[]) => choices.reduce((best,
 
 /** Anything read from the database or a form, made valid. Missing = classic RICE. */
 export function cleanFormula(input: unknown): FormulaConfig {
-  const raw = (input && typeof input === "object" ? input : {}) as Partial<{ weights: Partial<Record<FactorKey, unknown>>; premiumMultiplier: unknown; alignmentCoefficients: Partial<Record<Alignment, unknown>> }>;
+  const raw = (input && typeof input === "object" ? input : {}) as Partial<{
+    weights: Partial<Record<FactorKey, unknown>>;
+    premiumMultiplier: unknown;
+    alignmentCoefficients: Partial<Record<Alignment, unknown>>;
+    churnCoefficients: Partial<Record<ChurnLevel, unknown>>;
+  }>;
   const weights = Object.fromEntries(
     FACTORS.map((f) => [f.key, nearest(clamp(raw.weights?.[f.key], 0, 2, CLASSIC_RICE.weights[f.key]), WEIGHT_CHOICES)]),
   ) as Record<FactorKey, number>;
@@ -123,10 +154,12 @@ export function cleanFormula(input: unknown): FormulaConfig {
   if (weights.reach === 0) weights.reach = 1;
   if (weights.effort === 0) weights.effort = 1;
   const coef = (key: Alignment) => Math.round(clamp(raw.alignmentCoefficients?.[key], 0.1, 3, CLASSIC_RICE.alignmentCoefficients[key]) * 10) / 10;
+  const churn = (key: ChurnLevel) => Math.round(clamp(raw.churnCoefficients?.[key], 0.1, 3, CLASSIC_RICE.churnCoefficients[key]) * 10) / 10;
   return {
     weights,
     premiumMultiplier: nearest(clamp(raw.premiumMultiplier, 1, 5, 1), PREMIUM_CHOICES),
     alignmentCoefficients: { aligned: coef("aligned"), neutral: coef("neutral"), off: coef("off") },
+    churnCoefficients: { none: churn("none"), churn: churn("churn"), premium: churn("premium") },
   };
 }
 
@@ -138,6 +171,8 @@ export interface ScoredFields {
   premiumRequests: number;
   criticity: number | null;
   strategicFit: Alignment | null;
+  churnRequests?: number;
+  premiumChurnRequests?: number;
 }
 
 export function evolutionInput(e: ScoredFields): FormulaInput {
@@ -151,6 +186,8 @@ export function evolutionInput(e: ScoredFields): FormulaInput {
     effort: e.rice.effort,
     criticity: e.criticity,
     alignment: e.strategicFit,
+    churnRequests: e.churnRequests ?? 0,
+    premiumChurnRequests: e.premiumChurnRequests ?? 0,
   };
 }
 

@@ -14,14 +14,19 @@
     "test:evals": "vitest run tests/evals",
     "eval": "tsx --env-file-if-exists=.env.local scripts/evals/eval.mts",
     "eval:triage": "tsx --env-file-if-exists=.env.local scripts/evals/eval-triage.mts",
+    "eval:grouping": "tsx --env-file-if-exists=.env.local scripts/evals/eval-grouping.mts",
+    "eval:rice": "tsx --env-file-if-exists=.env.local scripts/evals/eval-rice.mts",
+    "eval:effort": "tsx --env-file-if-exists=.env.local scripts/evals/eval-effort.mts",
     "seed:feedbacks": "tsx --env-file-if-exists=.env.local scripts/seed-feedbacks.mts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.88",
     "@ai-sdk/mistral": "^4.0.91",
+    "@ai-sdk/openai": "^4.0.125",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "ai": "^7.0.183",
+    "d3-hierarchy": "^3.1.3",
     "formik": "^2.4.9",
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.0",
@@ -33,6 +38,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/d3-hierarchy": "^3.1.7",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^22.20.7",
     "@types/react": "^19",

@@ -3,9 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { runEvolutionAnalysis, type AnalysisResult } from "./_lib/analysis";
 import { CORRECTABLE_FIELDS, isValidValue, type CorrectableField } from "./_lib/corrections";
-import { recomputeRice, type RecomputeResult } from "./_lib/regroup";
+import { estimateEvolutions, estimateWaiting, recomputeRice, type RecomputeResult } from "./_lib/regroup";
 import { correctEvolution, mergeEvolutions, RegroupError, splitEvolution, updateEvolutionText, updateReach, updateStatus } from "./_lib/store";
 import type { EvolutionStatus } from "./_lib/types";
 import { writeStories } from "@/app/user-stories/_lib/agent";
@@ -15,10 +14,18 @@ import { listStories, setJob } from "@/app/user-stories/_lib/store";
  * TODO once sign-in exists: check the user in these Server Functions.
  */
 
-export async function runAnalysis(): Promise<AnalysisResult> {
-  const result = await runEvolutionAnalysis("manual");
-  revalidatePath("/evolutions");
-  return result;
+/** "Estimer": one evolution (its detail), or all those waiting (the banner). */
+export async function estimateAction(id?: string): Promise<RecomputeResult> {
+  if (id !== undefined && !z.uuid().safeParse(id).success) return { status: "failed", error: "Évolution introuvable." };
+  try {
+    const result = id ? await estimateEvolutions([id], "estimate") : await estimateWaiting();
+    revalidatePath("/evolutions");
+    revalidatePath("/topics");
+    return result;
+  } catch (error) {
+    console.error("[evolutions estimate]", error);
+    return { status: "failed", error: "L'estimation a échoué ; réessayez dans un instant." };
+  }
 }
 
 /** The reach set by hand; null = back to the number of requests. */

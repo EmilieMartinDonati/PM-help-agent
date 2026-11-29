@@ -18,6 +18,12 @@
 export interface ExpectedTriage {
   bug: { module: string; feature: string | null; blocking: boolean } | null;
   requests: RequestTopic[];
+  /** A usage question ("how do I…?", account, billing). */
+  usage?: true;
+  /** An overall judgment of the product or the service. */
+  opinion?: true;
+  /** At risk of leaving: the words that show it. */
+  churn?: string;
 }
 
 /** Feature requests we expect the analysis to group together. */
@@ -104,14 +110,15 @@ export interface SimulatedEmail {
   expected: ExpectedTriage;
 }
 
-const none: ExpectedTriage = { bug: null, requests: [] };
+const opinion: ExpectedTriage = { bug: null, requests: [], opinion: true };
+const usage: ExpectedTriage = { bug: null, requests: [], usage: true };
 
 export const simulatedReviews: SimulatedReview[] = [
   {
     id: "tp-01", name: "Camille R.", stars: 4,
     title: "Très bon outil, mais l'export Excel manque",
     text: "Le Kanban est fluide et toute l'équipe l'a adopté en une semaine. Seul gros manque : les rapports ne s'exportent qu'en CSV, et notre direction veut de l'Excel avec la mise en forme.",
-    expected: { bug: null, requests: ["export-excel-pdf"] },
+    expected: { bug: null, requests: ["export-excel-pdf"], opinion: true },
   },
   {
     id: "tp-02", name: "Julien M.", stars: 1,
@@ -123,7 +130,7 @@ export const simulatedReviews: SimulatedReview[] = [
     id: "tp-03", name: "Sophie L.", stars: 5,
     title: "Le meilleur outil de gestion de projet qu'on ait testé",
     text: "Simple, rapide, et les vues Kanban et Gantt couvrent tous nos besoins. On a migré 40 projets sans douleur.",
-    expected: none,
+    expected: opinion,
   },
   {
     id: "tp-04", name: "Thomas B.", stars: 2,
@@ -141,7 +148,7 @@ export const simulatedReviews: SimulatedReview[] = [
     id: "tp-06", name: "Pierre D.", stars: 1,
     title: "Prélevés deux fois ce mois-ci",
     text: "Notre abonnement Pro a été prélevé deux fois par SEPA en novembre. Le support met du temps à répondre pour le remboursement.",
-    expected: { bug: { module: "Abonnement et facturation", feature: "Prélèvement SEPA", blocking: false }, requests: [] },
+    expected: { bug: { module: "Abonnement et facturation", feature: "Prélèvement SEPA", blocking: false }, requests: [], opinion: true },
   },
   {
     id: "tp-07", name: "Élodie F.", stars: 3,
@@ -171,13 +178,13 @@ export const simulatedReviews: SimulatedReview[] = [
     id: "tp-11", name: "Laura G.", stars: 5,
     title: "Support au top",
     text: "J'avais un souci de configuration de nos espaces de travail, le support m'a répondu en 20 minutes avec une vidéo. Bravo à l'équipe.",
-    expected: none,
+    expected: opinion,
   },
   {
     id: "tp-12", name: "Antoine C.", stars: 3,
     title: "Une application mobile, vite",
     text: "Outil très complet sur ordinateur, mais nos commerciaux veulent mettre à jour leurs tâches depuis leur téléphone, même sans réseau dans le train.",
-    expected: { bug: null, requests: ["mobile-app", "offline-mode"] },
+    expected: { bug: null, requests: ["mobile-app", "offline-mode"], opinion: true },
   },
   {
     id: "tp-13", name: "Mathilde P.", stars: 4,
@@ -201,7 +208,7 @@ export const simulatedReviews: SimulatedReview[] = [
     id: "tp-16", name: "Grégory N.", stars: 5,
     title: "Parfait pour notre agence",
     text: "On gère 25 clients en parallèle sans se perdre. Les vues par client et les modèles de projet nous font gagner un temps précieux.",
-    expected: none,
+    expected: opinion,
   },
   {
     id: "tp-17", name: "Pauline M.", stars: 3,
@@ -237,7 +244,7 @@ export const simulatedReviews: SimulatedReview[] = [
     id: "tp-22", name: "Fabien D.", stars: 4,
     title: "Teams indispensable",
     text: "Nous sommes passés sur Microsoft Teams dans toute l'entreprise. Une intégration Teams est indispensable pour garder l'outil.",
-    expected: { bug: null, requests: ["teams-integration"] },
+    expected: { bug: null, requests: ["teams-integration"], churn: "Une intégration Teams est indispensable pour garder l'outil." },
   },
   {
     id: "tp-23", name: "Sylvie H.", stars: 2,
@@ -250,6 +257,12 @@ export const simulatedReviews: SimulatedReview[] = [
     title: "Les invités ont trop de droits",
     text: "Nos clients invités peuvent modifier les échéances. Il faudrait un rôle invité en lecture seule, ou au moins pouvoir limiter ce qu'ils changent.",
     expected: { bug: null, requests: ["guest-permissions"] },
+  },
+  {
+    id: "tp-25", name: "Bertrand L.", stars: 1,
+    title: "Trop cher pour ce que c'est",
+    text: "Le prix a encore augmenté de 20 % au renouvellement, pour un outil qui n'a pas changé depuis un an. Nous allons résilier à la fin du trimestre.",
+    expected: { bug: null, requests: [], opinion: true, churn: "Nous allons résilier à la fin du trimestre." },
   },
 ];
 
@@ -282,7 +295,7 @@ export const simulatedTickets: SimulatedTicket[] = [
     id: "gg-05", name: "Sarah Benali", email: "sarah@ecom-boutique.fr", channel: "chat",
     subject: "Inviter un client",
     message: "Bonjour, comment inviter un client externe sur un seul projet sans qu'il voie le reste de notre espace ?",
-    expected: none,
+    expected: usage,
   },
   {
     id: "gg-06", name: "Maxime Leroy", email: "maxime.leroy@saas-factory.com", channel: "email",
@@ -318,7 +331,7 @@ export const simulatedTickets: SimulatedTicket[] = [
     id: "gg-11", name: "Amandine Roux", email: "amandine.roux@asso-solidaire.org", channel: "chat",
     subject: "Où trouver mes factures ?",
     message: "Bonjour, où puis-je télécharger nos factures ? Notre comptable me les demande.",
-    expected: none,
+    expected: usage,
   },
   {
     id: "gg-12", name: "Florian Girard", email: "florian@girard-conseil.fr", channel: "email",
@@ -384,7 +397,7 @@ export const simulatedTickets: SimulatedTicket[] = [
     id: "gg-22", name: "Xavier Moulin", email: "xavier@moulin-dev.io", channel: "email",
     subject: "Merci pour GitHub",
     message: "Juste pour dire que l'intégration GitHub est excellente : nos tâches se ferment toutes seules au merge. Bravo !",
-    expected: none,
+    expected: opinion,
   },
   {
     id: "gg-23", name: "Coralie Dumas", email: "coralie@dumas-immo.fr", channel: "contact_form",
@@ -397,6 +410,16 @@ export const simulatedTickets: SimulatedTicket[] = [
     subject: "Export Excel des temps",
     message: "Nous transmettons chaque mois les temps passés à notre comptable. Un export Excel des temps par projet nous ferait gagner une demi-journée.",
     expected: { bug: null, requests: ["export-excel-pdf"] },
+  },
+  {
+    id: "gg-25", name: "Mathieu Renard", email: "m.renard@renard-transports.fr", channel: "email",
+    subject: "Encore la saisie des temps",
+    message: "Troisième fois ce mois-ci que la feuille de temps refuse d'enregistrer les heures de la semaine : on doit tout ressaisir. Si ce n'est pas corrigé rapidement, nous passerons chez un concurrent.",
+    expected: {
+      bug: { module: "Suivi du temps", feature: "Saisie des temps", blocking: false },
+      requests: [],
+      churn: "Si ce n'est pas corrigé rapidement, nous passerons chez un concurrent.",
+    },
   },
 ];
 
@@ -417,7 +440,7 @@ export const simulatedEmails: SimulatedEmail[] = [
     id: "em-03", name: "Romain Faure", email: "r.faure@logistique-faure.fr",
     subject: "Retour après 3 mois d'utilisation",
     text: "Bonjour,\n\nGlobalement, nous sommes très satisfaits de l'outil. Deux demandes de nos équipes : une application mobile pour les équipes terrain, et des tâches récurrentes pour nos inventaires mensuels.\n\nBonne journée,\nRomain",
-    expected: { bug: null, requests: ["mobile-app", "recurring-tasks"] },
+    expected: { bug: null, requests: ["mobile-app", "recurring-tasks"], opinion: true },
   },
   {
     id: "em-04", name: "Julie Caron", email: "julie.caron@fondation-caron.org",
@@ -435,7 +458,7 @@ export const simulatedEmails: SimulatedEmail[] = [
     id: "em-06", name: "Sandrine Blanc", email: "sandrine.blanc@ecole-design.fr",
     subject: "Merci !",
     text: "Bonjour,\n\nJuste un mot pour vous dire que nos étudiants adorent l'outil pour leurs projets de groupe. Merci !\n\nSandrine",
-    expected: none,
+    expected: opinion,
   },
   {
     id: "em-07", name: "Kevin Royer", email: "kevin.royer@terrain-services.fr",
@@ -465,7 +488,7 @@ export const simulatedEmails: SimulatedEmail[] = [
     id: "em-11", name: "Arnaud Petitjean", email: "arnaud@petitjean-group.com",
     subject: "Microsoft Teams",
     text: "Bonjour,\n\nAvez-vous prévu une intégration avec Microsoft Teams ? C'est un critère de choix pour notre renouvellement.\n\nArnaud",
-    expected: { bug: null, requests: ["teams-integration"] },
+    expected: { bug: null, requests: ["teams-integration"], churn: "C'est un critère de choix pour notre renouvellement." },
   },
   {
     id: "em-12", name: "Céline Vasseur", email: "celine.vasseur@vasseur-archi.fr",
@@ -501,7 +524,7 @@ export const simulatedEmails: SimulatedEmail[] = [
     id: "em-17", name: "Olivier Lacroix", email: "olivier.lacroix@lacroix-sarl.fr",
     subject: "Ajout de sièges",
     text: "Bonjour,\n\nCombien coûte l'ajout de 5 sièges sur notre plan Pro, et est-ce calculé au prorata ?\n\nOlivier",
-    expected: none,
+    expected: usage,
   },
   {
     id: "em-18", name: "Agnès Picard", email: "agnes.picard@picard-conseil.fr",
@@ -519,7 +542,13 @@ export const simulatedEmails: SimulatedEmail[] = [
     id: "em-20", name: "Émilie Rousseau", email: "emilie.rousseau@rousseau-events.fr",
     subject: "Retour d'expérience",
     text: "Bonjour,\n\nTrès contents après un an d'utilisation. Seul manque : l'export Excel des tableaux de bord pour nos bilans clients.\n\nÉmilie",
-    expected: { bug: null, requests: ["export-excel-pdf"] },
+    expected: { bug: null, requests: ["export-excel-pdf"], opinion: true },
+  },
+  {
+    id: "em-21", name: "Chantal Moreau", email: "chantal.moreau@moreau-paysage.fr",
+    subject: "Dupliquer un projet",
+    text: "Bonjour,\n\nComment dupliquer un projet avec toutes ses tâches pour repartir du même modèle chaque saison ?\n\nChantal",
+    expected: usage,
   },
 ];
 

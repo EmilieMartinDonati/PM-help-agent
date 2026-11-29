@@ -46,8 +46,8 @@ function StrategyCard({ initial }: { initial: ProductStrategy }) {
         kind: "ok",
         message: textChanged
           ? result.value.strategy
-            ? "Stratégie enregistrée. L'agent réévalue l'alignement des évolutions."
-            : "Stratégie effacée : l'alignement n'est plus évalué."
+            ? "Stratégie enregistrée. Elle servira à évaluer l'alignement des prochaines évolutions estimées."
+            : "Stratégie effacée : l'alignement des prochaines évolutions ne sera plus évalué."
           : "Enregistré.",
       });
     });
@@ -142,7 +142,7 @@ function PremiumCard({ initial }: { initial: string[] }) {
           <h2 id="premium-title" className="text-lg font-semibold">
             Clients premium <span className="text-base font-normal text-zinc-500">· {domains.length} domaine{domains.length > 1 ? "s" : ""}</span>
           </h2>
-          <p className="text-sm text-zinc-500">Une demande envoyée depuis ces domaines pèse plus dans le Reach (réglage dans Agent → Analyse).</p>
+          <p className="text-sm text-zinc-500">Une demande envoyée depuis ces domaines pèse plus dans le Reach (réglage dans Paramétrage → RICE).</p>
         </div>
         <button type="button" onClick={() => fileRef.current?.click()} className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
           Importer un CSV

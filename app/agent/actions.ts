@@ -3,14 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getModules } from "@/app/configuration/_lib/repository";
-import { resolveAnalysisModels, resolveModel } from "@/lib/llm";
+import { resolveAnalysisModels, resolveTriageModel } from "@/lib/llm";
 import { withLlmScope } from "@/lib/llm-usage";
 import { MAX_RULE_LENGTH } from "./_lib/rules";
 import { createRule, deleteRule, getRuleSet, RuleLimitError, saveFormula, saveStoryFormat, saveTriageSettings, updateRule } from "./_lib/store";
 import { MAX_EXAMPLE_LENGTH, MAX_EXAMPLES, STORY_SECTIONS } from "@/app/user-stories/_lib/story-format";
-import { evaluateAnalysis, type AnalysisEvalResult } from "./_lib/analysis-eval";
-import { getGoldenDataset } from "./_lib/golden-store";
-import { evaluateTriage, type TriageEvalResult } from "./_lib/triage-eval";
+import { evaluateAnalysis, type AnalysisEvalResult } from "@/app/quality/_lib/analysis/analysis-eval";
+import { getGoldenDataset } from "@/app/quality/_lib/golden/golden-store";
+import { evaluateTriage, type TriageEvalResult } from "@/app/quality/_lib/triage/triage-eval";
 
 /*
  * TODO once sign-in exists: check the user (product owner or customer
@@ -121,11 +121,11 @@ export async function removeRule(id: string): Promise<Result> {
   }
 }
 
-/** Runs the triage on the 68 annotated demo feedbacks with the rules in force. Costs LLM tokens. */
+/** Runs the triage on the annotated reference feedbacks with the rules in force. Costs LLM tokens. */
 export async function testTriageRules(): Promise<{ ok: true; result: TriageEvalResult } | { ok: false; error: string }> {
   try {
     const [{ modules }, ruleSet, dataset] = await Promise.all([getModules(), getRuleSet("triage"), getGoldenDataset()]);
-    return { ok: true, result: await withLlmScope("eval_triage", () => evaluateTriage(modules, ruleSet, resolveModel(), dataset)) };
+    return { ok: true, result: await withLlmScope("eval_triage", () => evaluateTriage(modules, ruleSet, resolveTriageModel(), dataset)) };
   } catch (error) {
     console.error("[agent rules] test failed", error);
     return { ok: false, error: "Le test a échoué (modèle indisponible ?). Réessayez." };

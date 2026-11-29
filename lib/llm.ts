@@ -1,19 +1,36 @@
 import { groq } from "@ai-sdk/groq";
 import { mistral } from "@ai-sdk/mistral";
+import { openai } from "@ai-sdk/openai";
 import type { generateText, LanguageModel } from "ai";
 
 /*
- * Picks the LLM from the keys in the environment: Groq first, then Mistral.
- * - GROQ_MODEL (default openai/gpt-oss-20b). Groq only enforces a JSON schema
- *   on gpt-oss, Qwen and Muse models; Llama models (e.g. llama-3.3-70b-versatile)
- *   fall back to plain JSON mode, still validated by zod afterwards.
- * - GROUPING_MODEL and RICE_MODEL (default GROQ_MODEL): the two calls of the
- *   evolutions analysis, so each step can get its own model.
- * - STORY_MODEL (default openai/gpt-oss-120b): user stories only.
- * - MISTRAL_MODEL (default mistral-small-latest). Needs pay-as-you-go billing.
+ * Picks the LLM of each step from the environment, so each step can run on
+ * its own provider and model:
  *
- * Not marked server-only so scripts (scripts/evals/eval-triage.mts) can use it; it
- * only reads server-side environment variables.
+ *   step        provider              model
+ *   triage      TRIAGE_PROVIDER       <PROVIDER>_TRIAGE_MODEL
+ *   grouping    GROUPING_PROVIDER     <PROVIDER>_GROUPING_MODEL   (bugs, questions, opinions, requests)
+ *   rice        RICE_PROVIDER         <PROVIDER>_RICE_MODEL       ("Estimer": impact, confidence)
+ *   effort      EFFORT_PROVIDER       <PROVIDER>_EFFORT_MODEL     ("Estimer": the effort size)
+ *   story       STORY_PROVIDER        <PROVIDER>_STORY_MODEL      (user stories)
+ *   alignment   ALIGNMENT_PROVIDER    <PROVIDER>_ALIGNMENT_MODEL  (strategic alignment)
+ *   default     LLM_PROVIDER          <PROVIDER>_MODEL            (configuration agent)
+ *
+ * <PROVIDER> is GROQ, OPENAI or MISTRAL. A step without its own provider
+ * takes LLM_PROVIDER, then the first key found (Groq, OpenAI, Mistral); a
+ * provider without its key is skipped. A step without its own model takes
+ * <PROVIDER>_MODEL, then the provider's default (Groq openai/gpt-oss-20b, and
+ * openai/gpt-oss-120b for the stories; OpenAI gpt-6.1-terra; Mistral
+ * mistral-small-latest). The older GROUPING_MODEL, RICE_MODEL and STORY_MODEL
+ * still work as Groq models.
+ *
+ * Groq only enforces a JSON schema on gpt-oss, Qwen and Muse models; Llama
+ * models fall back to plain JSON mode, still validated by zod afterwards.
+ * OpenAI enforces it (strict structured outputs). Mistral needs pay-as-you-go
+ * billing.
+ *
+ * Not marked server-only so scripts (scripts/evals/*) can use it; it only
+ * reads server-side environment variables.
  */
 
 export interface ResolvedModel {
@@ -23,6 +40,39 @@ export interface ResolvedModel {
   providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
   /** For models without schema-constrained output: describe the schema in the prompt instead. */
   schemaInPrompt: boolean;
+}
+
+export type Provider = "groq" | "openai" | "mistral";
+export type LlmStep = "triage" | "grouping" | "rice" | "effort" | "story" | "alignment" | "default";
+
+const PROVIDERS: Provider[] = ["groq", "openai", "mistral"];
+const KEY: Record<Provider, string> = { groq: "GROQ_API_KEY", openai: "OPENAI_API_KEY", mistral: "MISTRAL_API_KEY" };
+const DEFAULT_MODEL: Record<Provider, Partial<Record<LlmStep, string>> & { default: string }> = {
+  groq: { default: "openai/gpt-oss-20b", story: "openai/gpt-oss-120b" },
+  openai: { default: "gpt-6.1-terra" },
+  mistral: { default: "mistral-small-latest" },
+};
+/** The stories infer and write: more reasoning. */
+const EFFORT: Record<LlmStep, "low" | "medium"> = { triage: "low", grouping: "low", rice: "low", effort: "low", story: "medium", alignment: "low", default: "low" };
+
+const env = (name: string) => process.env[name]?.trim() || undefined;
+const hasKey = (provider: Provider) => Boolean(env(KEY[provider]));
+const asProvider = (value: string | undefined) => PROVIDERS.find((p) => p === value?.toLowerCase());
+
+/** The provider of a step: its own, then LLM_PROVIDER, then the first key found. */
+export function providerFor(step: LlmStep): Provider | null {
+  const own = step === "default" ? undefined : asProvider(env(`${step.toUpperCase()}_PROVIDER`));
+  const wanted = [own, asProvider(env("LLM_PROVIDER"))].find((p) => p && hasKey(p));
+  return wanted ?? PROVIDERS.find(hasKey) ?? null;
+}
+
+/** The model id of a step on a provider: <PROVIDER>_<STEP>_MODEL, then <PROVIDER>_MODEL, then the default. */
+export function modelIdFor(provider: Provider, step: LlmStep): string {
+  const P = provider.toUpperCase();
+  const own = step === "default" ? undefined : env(`${P}_${step.toUpperCase()}_MODEL`);
+  // Before the per-provider names: GROUPING_MODEL, RICE_MODEL, STORY_MODEL were Groq models.
+  const legacy = provider === "groq" && (step === "grouping" || step === "rice" || step === "story") ? env(`${step.toUpperCase()}_MODEL`) : undefined;
+  return own ?? legacy ?? env(`${P}_MODEL`) ?? DEFAULT_MODEL[provider][step] ?? DEFAULT_MODEL[provider].default;
 }
 
 function groqModel(id: string, reasoningEffort: "low" | "medium" | "high"): ResolvedModel {
@@ -40,62 +90,63 @@ function groqModel(id: string, reasoningEffort: "low" | "medium" | "high"): Reso
   };
 }
 
-function mistralModel(): ResolvedModel {
-  const id = process.env.MISTRAL_MODEL || "mistral-small-latest";
+/** OpenAI enforces the JSON schema (strict structured outputs, on by default in @ai-sdk/openai). */
+function openaiModel(id: string, reasoningEffort: "low" | "medium" | "high"): ResolvedModel {
+  return { label: `openai/${id}`, model: openai(id), providerOptions: { openai: { reasoningEffort } }, schemaInPrompt: false };
+}
+
+function mistralModel(id: string): ResolvedModel {
   return { label: `mistral/${id}`, model: mistral(id), schemaInPrompt: false };
 }
 
-const defaultGroqId = () => process.env.GROQ_MODEL || "openai/gpt-oss-20b";
-
-export function resolveModel(): ResolvedModel | null {
-  if (process.env.GROQ_API_KEY) return groqModel(defaultGroqId(), "low");
-  if (process.env.MISTRAL_API_KEY) return mistralModel();
-  return null;
+/** The provider and model of a step, or null without any key. */
+export function resolveStep(step: LlmStep): ResolvedModel | null {
+  const provider = providerFor(step);
+  if (!provider) return null;
+  const id = modelIdFor(provider, step);
+  if (provider === "groq") return groqModel(id, EFFORT[step]);
+  if (provider === "openai") return openaiModel(id, EFFORT[step]);
+  return mistralModel(id);
 }
 
-/** Evolutions analysis, call 1: grouping the requests. GROUPING_MODEL (default: GROQ_MODEL). */
-export function resolveGroupingModel(): ResolvedModel | null {
-  if (process.env.GROQ_API_KEY) return groqModel(process.env.GROUPING_MODEL || defaultGroqId(), "low");
-  if (process.env.MISTRAL_API_KEY) return mistralModel();
-  return null;
-}
-
-/** Evolutions analysis, call 2: the RICE signals of each group. RICE_MODEL (default: GROQ_MODEL). */
-export function resolveRiceModel(): ResolvedModel | null {
-  if (process.env.GROQ_API_KEY) return groqModel(process.env.RICE_MODEL || defaultGroqId(), "low");
-  if (process.env.MISTRAL_API_KEY) return mistralModel();
-  return null;
-}
+/** Everything else: the configuration agent, and the fallback of the user stories. */
+export const resolveModel = () => resolveStep("default");
+/** The strategic alignment of the evolutions. */
+export const resolveAlignmentModel = () => resolveStep("alignment");
+/** The triage of new feedbacks. */
+export const resolveTriageModel = () => resolveStep("triage");
+/** The grouping into topics, every nature (requests included). */
+export const resolveGroupingModel = () => resolveStep("grouping");
+/** The RICE signals ("Estimer"). */
+export const resolveRiceModel = () => resolveStep("rice");
+/** The effort size ("Estimer"), a call of its own. */
+export const resolveEffortModel = () => resolveStep("effort");
 
 /** One model per step of the evolutions analysis. */
 export interface AnalysisModels {
   grouping: ResolvedModel;
   rice: ResolvedModel;
+  effort: ResolvedModel;
 }
 
 export function resolveAnalysisModels(): AnalysisModels | null {
   const grouping = resolveGroupingModel();
   const rice = resolveRiceModel();
-  return grouping && rice ? { grouping, rice } : null;
+  const effort = resolveEffortModel();
+  return grouping && rice && effort ? { grouping, rice, effort } : null;
 }
 
-/** For runs and logs: "groq/x", or "regroupement groq/x · RICE groq/y" when they differ. */
+/** For runs and logs: "groq/x", or "regroupement groq/x · RICE groq/y · effort groq/z" when they differ. */
 export function analysisModelsLabel(models: AnalysisModels | null): string | null {
   if (!models) return null;
-  return models.grouping.label === models.rice.label ? models.grouping.label : `regroupement ${models.grouping.label} · RICE ${models.rice.label}`;
+  const { grouping, rice, effort } = models;
+  if (grouping.label === rice.label && rice.label === effort.label) return grouping.label;
+  return `regroupement ${grouping.label} · RICE ${rice.label} · effort ${effort.label}`;
 }
 
-/**
- * For the user stories: few calls (one per accepted evolution) but inference
- * and writing, so a bigger model with more reasoning.
- * STORY_MODEL (default openai/gpt-oss-120b).
- */
-export function resolveStoryModel(): ResolvedModel | null {
-  if (process.env.GROQ_API_KEY) return groqModel(process.env.STORY_MODEL || "openai/gpt-oss-120b", "medium");
-  if (process.env.MISTRAL_API_KEY) return mistralModel();
-  return null;
-}
+/** The user stories: few calls (one per accepted evolution) but inference and writing. */
+export const resolveStoryModel = () => resolveStep("story");
 
 export function isLlmConfigured(): boolean {
-  return resolveModel() !== null;
+  return PROVIDERS.some(hasKey);
 }

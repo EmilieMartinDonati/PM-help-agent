@@ -23,6 +23,13 @@ export interface Feedback {
   triagedAt: string | null;
   isBug: boolean;
   isFeatureRequest: boolean;
+  /** "How do I…?", account or billing questions. */
+  isUsageQuestion: boolean;
+  /** An overall judgment of the product or the service. */
+  isOpinion: boolean;
+  /** The customer may leave, and the words that show it. */
+  churnRisk: boolean;
+  churnSignal: string | null;
 
   /** Bugs: what is affected, and how bad it is. */
   moduleId: string | null;
@@ -46,18 +53,25 @@ export interface Feedback {
 
 export type BugStatus = "new" | "acknowledged" | "resolved";
 
-/** The tabs of the Issues inbox, in this order. A feedback can be both a request and a bug. */
-export const FEEDBACK_CATEGORIES = ["requests", "bugs", "critical", "other"] as const;
+/** The tabs of the Issues inbox, in this order. The natures add up: a feedback can be in several tabs. */
+export const FEEDBACK_CATEGORIES = ["requests", "bugs", "critical", "usage", "opinions", "other"] as const;
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
-export const CATEGORY_LABELS: Record<FeedbackCategory, string> = { requests: "Demandes", bugs: "Bugs", critical: "Bugs critiques", other: "Autres" };
+export const CATEGORY_LABELS: Record<FeedbackCategory, string> = {
+  requests: "Demandes",
+  bugs: "Bugs",
+  critical: "Bugs critiques",
+  usage: "Questions d'usage",
+  opinions: "Avis",
+  other: "Autres",
+};
 
-type Classified = Pick<Feedback, "isBug" | "isFeatureRequest" | "isCritical" | "analyzed">;
+type Classified = Pick<Feedback, "isBug" | "isFeatureRequest" | "isUsageQuestion" | "isOpinion" | "isCritical" | "analyzed">;
 
 /**
  * Demandes: feature requests (pending = not yet grouped into an evolution).
  * Bugs: the bugs that are not critical. Bugs critiques: the ones alerted in
- * #dev. Autres: neither (thanks, questions… and not yet triaged).
+ * #dev. Questions d'usage, Avis. Autres: none of these (and not yet triaged).
  */
 export function inCategory(f: Classified, category: FeedbackCategory, pending = false): boolean {
   switch (category) {
@@ -67,8 +81,12 @@ export function inCategory(f: Classified, category: FeedbackCategory, pending = 
       return f.isBug && !f.isCritical;
     case "critical":
       return f.isCritical;
+    case "usage":
+      return f.isUsageQuestion;
+    case "opinions":
+      return f.isOpinion;
     case "other":
-      return !f.isBug && !f.isFeatureRequest;
+      return !f.isBug && !f.isFeatureRequest && !f.isUsageQuestion && !f.isOpinion;
   }
 }
 

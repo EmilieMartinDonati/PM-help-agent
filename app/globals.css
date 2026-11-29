@@ -36,3 +36,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-assistant-float { animation: none; }
 }
+
+/* Empty states (app/components/EmptyState.tsx): the dots of the border move along it. */
+@keyframes empty-dots {
+  to { stroke-dashoffset: -30; }
+}
+.animate-empty-dots {
+  animation: empty-dots 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-empty-dots { animation: none; }
+}

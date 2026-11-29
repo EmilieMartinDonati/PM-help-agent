@@ -40,6 +40,20 @@ describe("priority formula", () => {
     expect(formulaScore({ ...exportPdf, alignment: null, criticity: null }, config)).toBe(4.8);
   });
 
+  it("churn risk applies its coefficient: stronger for a premium customer, off by default", () => {
+    const config = withWeights({ churn: 1 });
+    const atRisk = { ...exportPdf, churnRequests: 1 };
+    const premium = { ...exportPdf, churnRequests: 1, premiumChurnRequests: 1 };
+    expect(formulaScore(atRisk, CLASSIC_RICE)).toBe(4.8);
+    expect(formulaScore(exportPdf, config)).toBe(4.8);
+    expect(formulaScore(atRisk, config)).toBe(7.2); // × 1.5
+    expect(formulaScore(premium, config)).toBe(9.6); // × 2
+    expect(formulaLabel(config)).toBe("Reach × Impact × Confiance × Risque de churn ÷ Effort");
+    // Softened by its weight, like the other factors.
+    expect(formulaScore(atRisk, withWeights({ churn: 0.5 }))).toBeLessThan(7.2);
+    expect(formulaScore(atRisk, withWeights({ churn: 1 }, { churnCoefficients: { none: 1, churn: 3, premium: 3 } }))).toBe(14.4);
+  });
+
   it("cleans a saved formula: unknown values, out of range, no Reach", () => {
     expect(cleanFormula(null)).toEqual(CLASSIC_RICE);
     const clean = cleanFormula({ weights: { reach: 0, criticity: 0.6, effort: 7 }, premiumMultiplier: 7, alignmentCoefficients: { aligned: 9 } });
@@ -85,9 +99,9 @@ describe("enrichment", () => {
   const base = {
     id: "e1", title: "", problem: "", summary: "", kind: "improvement", moduleId: target.id, featureId: feature.id, status: "to_review",
     rice: { reach: null, impact: 1, confidence: 1, effort: 1 }, riceRationale: "", poEditedFields: [], createdAt: "", updatedAt: "",
-    strategicFit: null, aiStrategicFit: null, strategicFitReason: null, strategyVersion: null, groupingConfidence: null, groupingDifferences: null, aiSignals: null, aiEffortSize: null, poOverrides: {}, poToReview: [], riceSource: null, premiumRequests: 0, criticity: null, signals: null, companies: 0,
+    strategicFit: null, aiStrategicFit: null, strategicFitReason: null, strategyVersion: null, estimatedAt: null, estimatedRequests: null, groupingConfidence: null, groupingDifferences: null, aiSignals: null, aiEffortSize: null, poOverrides: {}, poToReview: [], riceSource: null, premiumRequests: 0, churnRequests: 0, premiumChurnRequests: 0, criticity: null, signals: null, companies: 0,
     stats: { requests: 2, last7Days: 0, last30Days: 0, previous30Days: 0, trend: "stable", byChannel: { email: 2, trustpilot: 0, gorgias: 0 }, averageRating: null, lastRequestAt: null },
-    sources: ["x@acme.fr", "y@other.fr"].map((authorEmail, i) => ({ feedbackId: `f${i}`, quote: "", source: "email", authorName: null, authorEmail, subject: null, body: "", rating: null, receivedAt: "", sourceUrl: null, clarity: null, signals: null })),
+    sources: ["x@acme.fr", "y@other.fr"].map((authorEmail, i) => ({ feedbackId: `f${i}`, quote: "", source: "email", authorName: null, authorEmail, subject: null, body: "", rating: null, receivedAt: "", sourceUrl: null, clarity: null, signals: null, linkedAt: null, churnRisk: i === 0 })),
   } as Evolution;
 
   it("takes the feature criticity, else the target's, and counts premium requests", () => {
@@ -97,6 +111,13 @@ describe("enrichment", () => {
     const [moduleOnly] = enrichEvolutions([{ ...base, featureId: null }], mockModules, []);
     expect(moduleOnly!.criticity).toBe(target.criticity);
     expect(moduleOnly!.premiumRequests).toBe(0);
+  });
+
+  it("counts the requests at risk of churn, and those from a premium customer", () => {
+    const [premium] = enrichEvolutions([base], mockModules, ["acme.fr"]);
+    expect(premium).toMatchObject({ churnRequests: 1, premiumChurnRequests: 1 });
+    const [plain] = enrichEvolutions([base], mockModules, []);
+    expect(plain).toMatchObject({ churnRequests: 1, premiumChurnRequests: 0 });
   });
 });
 

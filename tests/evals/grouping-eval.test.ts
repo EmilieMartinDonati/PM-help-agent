@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { evaluateAnalysis } from "@/app/agent/_lib/analysis-eval";
-import { defaultGoldenDataset } from "@/app/agent/_lib/golden";
+import { evaluateAnalysis } from "@/app/quality/_lib/analysis/analysis-eval";
+import { defaultGoldenDataset } from "@/app/quality/_lib/golden/golden";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 

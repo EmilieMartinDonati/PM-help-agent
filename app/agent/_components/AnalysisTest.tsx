@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { testAnalysisRules } from "../actions";
-import type { AnalysisEvalResult } from "../_lib/analysis-eval";
+import type { AnalysisEvalResult } from "@/app/quality/_lib/analysis/analysis-eval";
 
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 

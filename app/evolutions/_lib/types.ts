@@ -32,6 +32,10 @@ export interface EvolutionSource {
   clarity: Clarity | null;
   /** Severity, workaround cost, frequency, audience, business stakes of this request. null = older analysis. */
   signals: RequestSignals | null;
+  /** When the request was attached to the evolution: after the estimate = new. */
+  linkedAt: string | null;
+  /** The customer may leave (triage). */
+  churnRisk: boolean;
 }
 
 export interface EvolutionStats {
@@ -85,10 +89,16 @@ export interface Evolution {
   strategicFitReason: string | null;
   /** Version of the strategy text it was judged against. */
   strategyVersion: string | null;
+  /** When the RICE was last estimated ("Estimer"), and on how many requests. null = grouped, not estimated yet. */
+  estimatedAt: string | null;
+  estimatedRequests: number | null;
   sources: EvolutionSource[];
   stats: EvolutionStats;
   /** Computed on read: source requests sent from a premium domain. */
   premiumRequests: number;
+  /** Computed on read: requests from a customer at risk of leaving (triage), and those from a premium domain. */
+  churnRequests: number;
+  premiumChurnRequests: number;
   /** Computed on read: criticity of the feature (or else the module), 1–10. */
   criticity: number | null;
   /** Computed on read: distinct companies behind the requests. */
@@ -102,7 +112,7 @@ export type GroupingConfidence = "high" | "medium" | "low";
 export interface AnalysisRun {
   id: string;
   /** po_regroup: the RICE computed again after a split or a merge by the PO. */
-  trigger: "manual" | "cron" | "po_regroup";
+  trigger: "manual" | "cron" | "po_regroup" | "estimate";
   status: "running" | "succeeded" | "failed";
   startedAt: string;
   finishedAt: string | null;

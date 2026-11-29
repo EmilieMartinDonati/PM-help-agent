@@ -46,7 +46,7 @@ async function AnalysisRules() {
       <Section
         title="Formule de priorisation"
         badge="appliquée par le code"
-        description="Le RICE par défaut. Ajoutez la criticité des fonctionnalités (Configuration → Produit), le poids des clients premium et l'alignement avec la stratégie (Configuration → Stratégie). Le score est recalculé à chaque affichage : un changement s'applique à toutes les évolutions."
+        description="Le RICE par défaut. Ajoutez la criticité des fonctionnalités (Configuration → Produit), le poids des clients premium, l'alignement avec la stratégie (Configuration → Stratégie) et le risque de churn repéré au tri. Le score est recalculé à chaque affichage : un changement s'applique à toutes les évolutions."
       >
         <FormulaEditor initial={formula} samples={samples} />
       </Section>

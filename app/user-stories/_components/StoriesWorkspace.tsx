@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { deleteStoryAction, saveStoryAction, setStoryStatusAction, writeStoriesAction } from "../actions";
 import type { StoryStatus, UserStory, WritingJob } from "../_lib/types";
+import EmptyState from "@/app/components/EmptyState";
 
 interface AcceptedEvolution {
   id: string;
@@ -159,14 +159,13 @@ export default function StoriesWorkspace({ evolutions, jobs, stories }: { evolut
 
   if (evolutions.length === 0) {
     return (
-      <div className="flex flex-1 items-start justify-center bg-zinc-50 p-10 dark:bg-black">
-        <div className="max-w-md rounded-xl border-2 border-dashed border-zinc-300 p-10 text-center dark:border-zinc-700">
-          <p className="text-lg font-semibold">Aucune évolution acceptée</p>
-          <p className="mt-1 text-sm text-zinc-500">Acceptez une évolution : l&apos;agent rédige ses user stories.</p>
-          <Link href="/evolutions" className="mt-4 inline-block rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
-            Aller aux évolutions
-          </Link>
-        </div>
+      <div className="flex flex-1 flex-col bg-zinc-50 dark:bg-black">
+        <EmptyState
+          icon="stories"
+          title="Aucune évolution acceptée"
+          description="Acceptez une évolution : l'agent rédige ses user stories."
+          action={{ label: "Aller aux évolutions", href: "/evolutions" }}
+        />
       </div>
     );
   }
@@ -266,12 +265,12 @@ export default function StoriesWorkspace({ evolutions, jobs, stories }: { evolut
               ))}
             </ol>
           ) : (
-            <div className="rounded-2xl border-2 border-dashed border-zinc-300 p-8 text-center dark:border-zinc-700">
-              {job?.status === "failed" && <p className="mb-3 text-sm text-red-600">{job.error}</p>}
-              <button type="button" disabled={pending} onClick={() => write(selected.id, false)} className={PRIMARY}>
-                Rédiger la user story
-              </button>
-            </div>
+            <EmptyState
+              icon="stories"
+              title="Pas encore de user story"
+              description={job?.status === "failed" ? <span className="text-red-600">{job.error}</span> : "L'agent n'a pas encore rédigé de story pour cette évolution."}
+              action={{ label: "Rédiger la user story", onClick: () => write(selected.id, false), disabled: pending }}
+            />
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
         </main>

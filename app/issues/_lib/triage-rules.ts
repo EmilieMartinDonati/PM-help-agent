@@ -30,6 +30,11 @@ export interface TriageDecision {
   feedbackId: string;
   isBug: boolean;
   isFeatureRequest: boolean;
+  isUsageQuestion: boolean;
+  isOpinion: boolean;
+  churnRisk: boolean;
+  /** The words of the message that show the churn risk. */
+  churnSignal: string | null;
   bugSummary: string | null;
   moduleId: string | null;
   featureId: string | null;
@@ -47,11 +52,18 @@ export interface TriageDecision {
  */
 export function decideTriage(result: TriageResult, modules: Module[], rules: number | DecisionRules = criticalThreshold()): TriageDecision {
   const { threshold, alwaysCriticalModuleIds = [], blockingKeywords = [], text = "" } = typeof rules === "number" ? { threshold: rules } : rules;
+  const natures = {
+    isFeatureRequest: result.isFeatureRequest,
+    isUsageQuestion: result.isUsageQuestion,
+    isOpinion: result.isOpinion,
+    churnRisk: result.churnRisk,
+    churnSignal: result.churnRisk ? result.churnSignal?.trim().slice(0, 300) || null : null,
+  };
   if (!result.isBug) {
     return {
       feedbackId: result.feedbackId,
       isBug: false,
-      isFeatureRequest: result.isFeatureRequest,
+      ...natures,
       bugSummary: null,
       moduleId: null,
       featureId: null,
@@ -81,7 +93,7 @@ export function decideTriage(result: TriageResult, modules: Module[], rules: num
   return {
     feedbackId: result.feedbackId,
     isBug: true,
-    isFeatureRequest: result.isFeatureRequest,
+    ...natures,
     bugSummary: result.bugSummary?.trim().slice(0, 200) || null,
     moduleId: target?.id ?? null,
     featureId: feature?.id ?? null,

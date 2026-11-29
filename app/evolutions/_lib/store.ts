@@ -13,9 +13,14 @@ import type { AnalysisRun, Evolution, EvolutionKind, EvolutionSource, EvolutionS
 /*
  * Storage for evolutions and analysis runs: Supabase when configured,
  * otherwise in memory (demo mode, lost when the dev server restarts).
+ *
+ * In Supabase an evolution is two rows with the same id: its topic (topics:
+ * title, description, module, grouping; topic_feedbacks: its feedbacks) and
+ * its arbitration (evolutions: RICE, PO corrections, strategy, status). The
+ * rest of the app only sees the Evolution aggregate.
  */
 
-type StoredEvolution = Omit<Evolution, "sources" | "stats" | "premiumRequests" | "criticity" | "companies" | "riceSource"> & { lastRunId: string | null };
+type StoredEvolution = Omit<Evolution, "sources" | "stats" | "premiumRequests" | "churnRequests" | "premiumChurnRequests" | "criticity" | "companies" | "riceSource"> & { lastRunId: string | null };
 interface StoredLink {
   evolutionId: string;
   feedbackId: string;
@@ -23,6 +28,8 @@ interface StoredLink {
   clarity: Clarity | null;
   signals: RequestSignals | null;
   runId: string | null;
+  /** When the request was attached (topic_feedbacks.created_at). */
+  linkedAt?: string;
 }
 interface MemoryStore {
   evolutions: StoredEvolution[];
@@ -78,7 +85,7 @@ export interface NewEvolution {
 /* ---------- Read ---------- */
 
 const EVOLUTION_SELECT =
-  "id, title, problem, summary, kind, module_id, feature_id, status, rice_reach, rice_impact, rice_confidence, rice_effort, rice_rationale, rice_signals, ai_rice_signals, ai_effort_size, po_overrides, po_to_review, grouping_confidence, grouping_differences, po_edited_fields, strategic_fit, strategic_fit_reason, strategy_version, created_at, updated_at, last_run_id, analysis_runs!evolutions_last_run_id_fkey(model, started_at), evolution_feedbacks(quote, clarity, signals, feedbacks(id, source, author_name, author_email, subject, body, rating, received_at, source_url))";
+  "id, kind, status, rice_reach, rice_impact, rice_confidence, rice_effort, rice_rationale, rice_signals, ai_rice_signals, ai_effort_size, po_overrides, po_to_review, po_edited_fields, strategic_fit, strategic_fit_reason, strategy_version, estimated_at, estimated_requests, created_at, updated_at, last_run_id, analysis_runs!evolutions_last_run_id_fkey(model, started_at), topics!inner(title, problem, summary, module_id, feature_id, grouping_confidence, grouping_differences, updated_at, topic_feedbacks(quote, clarity, signals, created_at, feedbacks(id, source, author_name, author_email, subject, body, rating, received_at, source_url, churn_risk)))";
 
 export async function listEvolutions(): Promise<Evolution[]> {
   if (!isAdminConfigured()) {
@@ -92,12 +99,12 @@ export async function listEvolutions(): Promise<Evolution[]> {
         .flatMap((l) => {
           const f = feedbacks.find((x) => x.id === l.feedbackId);
           return f
-            ? [{ feedbackId: f.id, quote: l.quote, clarity: l.clarity, signals: l.signals ?? null, source: f.source, authorName: f.authorName, authorEmail: f.authorEmail, subject: f.subject, body: f.body, rating: f.rating, receivedAt: f.receivedAt, sourceUrl: f.sourceUrl }]
+            ? [{ feedbackId: f.id, quote: l.quote, clarity: l.clarity, signals: l.signals ?? null, source: f.source, authorName: f.authorName, authorEmail: f.authorEmail, subject: f.subject, body: f.body, rating: f.rating, receivedAt: f.receivedAt, sourceUrl: f.sourceUrl, linkedAt: l.linkedAt ?? null, churnRisk: f.churnRisk }]
             : [];
         });
       const run = store.runs.find((r) => r.id === stored.lastRunId);
       const riceSource = run ? { model: run.model, at: run.startedAt } : null;
-      return withCurrentRules({ ...evolution, riceSource, sources, stats: computeStats(sources), premiumRequests: 0, criticity: null, companies: countCompanies(sources) });
+      return withCurrentRules({ ...evolution, riceSource, sources, stats: computeStats(sources), premiumRequests: 0, churnRequests: sources.filter((s) => s.churnRisk).length, premiumChurnRequests: 0, criticity: null, companies: countCompanies(sources) });
     });
   }
 
@@ -134,7 +141,8 @@ type EvolutionRow = NonNullable<Awaited<ReturnType<typeof selectEvolutions>>["da
 const selectEvolutions = () => createAdminClient().from("evolutions").select(EVOLUTION_SELECT);
 
 function evolutionFromRow(row: EvolutionRow): Evolution {
-  const sources: EvolutionSource[] = row.evolution_feedbacks.flatMap((link) =>
+  const topic = row.topics;
+  const sources: EvolutionSource[] = topic.topic_feedbacks.flatMap((link) =>
     link.feedbacks
       ? [
           {
@@ -150,18 +158,20 @@ function evolutionFromRow(row: EvolutionRow): Evolution {
             rating: link.feedbacks.rating,
             receivedAt: link.feedbacks.received_at,
             sourceUrl: link.feedbacks.source_url,
+            linkedAt: link.created_at,
+            churnRisk: link.feedbacks.churn_risk,
           },
         ]
       : [],
   );
   return {
     id: row.id,
-    title: row.title,
-    problem: row.problem,
-    summary: row.summary,
+    title: topic.title,
+    problem: topic.problem,
+    summary: topic.summary,
     kind: row.kind,
-    moduleId: row.module_id,
-    featureId: row.feature_id,
+    moduleId: topic.module_id,
+    featureId: topic.feature_id,
     status: row.status,
     rice: {
       reach: row.rice_reach,
@@ -176,18 +186,23 @@ function evolutionFromRow(row: EvolutionRow): Evolution {
     poOverrides: parseOverrides(row.po_overrides),
     poToReview: parseFields(row.po_to_review),
     riceSource: runSource(row.analysis_runs),
-    groupingConfidence: row.grouping_confidence,
-    groupingDifferences: row.grouping_differences,
+    groupingConfidence: topic.grouping_confidence,
+    groupingDifferences: topic.grouping_differences,
     poEditedFields: row.po_edited_fields as RiceField[],
     createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    // Text edits touch the topic, RICE edits the evolution: the later one counts.
+    updatedAt: topic.updated_at > row.updated_at ? topic.updated_at : row.updated_at,
     strategicFit: row.strategic_fit,
     aiStrategicFit: row.strategic_fit,
     strategicFitReason: row.strategic_fit_reason,
     strategyVersion: row.strategy_version,
+    estimatedAt: row.estimated_at,
+    estimatedRequests: row.estimated_requests,
     sources,
     stats: computeStats(sources),
     premiumRequests: 0,
+    churnRequests: sources.filter((s) => s.churnRisk).length,
+    premiumChurnRequests: 0,
     criticity: null,
     companies: countCompanies(sources),
   };
@@ -221,21 +236,38 @@ export async function createEvolution(input: NewEvolution, runId: string): Promi
       aiStrategicFit: null,
       strategicFitReason: null,
       strategyVersion: null,
+      // Grouped, not estimated yet: "Estimer" sets the RICE.
+      estimatedAt: null,
+      estimatedRequests: null,
       createdAt: now,
       updatedAt: now,
       lastRunId: runId,
     });
     return id;
   }
-  const { data, error } = await createAdminClient()
-    .from("evolutions")
+  // The topic first (the grouping), then its arbitration with the same id.
+  const client = createAdminClient();
+  const { data: topic, error: topicError } = await client
+    .from("topics")
     .insert({
+      nature: "request",
       title: input.title,
       problem: input.problem,
       summary: input.summary,
-      kind: input.kind,
       module_id: input.moduleId,
       feature_id: input.featureId,
+      grouping_confidence: input.groupingConfidence,
+      grouping_differences: input.groupingDifferences,
+      last_run_id: runId,
+    })
+    .select("id")
+    .single();
+  if (topicError) throw new Error(topicError.message);
+  const { error } = await client
+    .from("evolutions")
+    .insert({
+      id: topic.id,
+      kind: input.kind,
       rice_impact: input.rice.impact,
       rice_confidence: input.rice.confidence,
       rice_effort: input.rice.effort,
@@ -243,14 +275,14 @@ export async function createEvolution(input: NewEvolution, runId: string): Promi
       rice_signals: input.signals as unknown as Json,
       ai_rice_signals: input.signals as unknown as Json,
       ai_effort_size: input.effortSize,
-      grouping_confidence: input.groupingConfidence,
-      grouping_differences: input.groupingDifferences,
       last_run_id: runId,
-    })
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  return data.id;
+    });
+  if (error) {
+    // No topic without its evolution.
+    await client.from("topics").delete().eq("id", topic.id);
+    throw new Error(error.message);
+  }
+  return topic.id;
 }
 
 /* ---------- AI proposal and PO corrections (corrections.ts) ---------- */
@@ -298,7 +330,8 @@ function toDbColumns(c: ReturnType<typeof correctedColumns>) {
   };
 }
 
-const CORRECTABLE_SELECT = "rice_signals, ai_rice_signals, ai_effort_size, rice_effort, strategic_fit, strategic_fit_reason, po_overrides, po_to_review, rice_rationale, last_run_id, evolution_feedbacks(feedbacks(id, author_name, author_email))";
+const CORRECTABLE_SELECT =
+  "rice_signals, ai_rice_signals, ai_effort_size, rice_effort, strategic_fit, strategic_fit_reason, po_overrides, po_to_review, rice_rationale, last_run_id, topics!inner(topic_feedbacks(feedbacks(id, author_name, author_email)))";
 
 type CorrectableDbRow = {
   rice_signals: Json | null;
@@ -311,8 +344,13 @@ type CorrectableDbRow = {
   po_to_review: string[];
   rice_rationale: string;
   last_run_id: string | null;
-  evolution_feedbacks: { feedbacks: { id: string; author_name: string | null; author_email: string | null } | null }[];
+  topics: { topic_feedbacks: { feedbacks: { id: string; author_name: string | null; author_email: string | null } | null }[] } | null;
 };
+
+/** The feedbacks behind an evolution, as read with CORRECTABLE_SELECT. */
+function sourcesOf(row: CorrectableDbRow): { authorEmail: string | null; authorName: string | null; feedbackId: string }[] {
+  return (row.topics?.topic_feedbacks ?? []).flatMap((l) => (l.feedbacks ? [{ authorEmail: l.feedbacks.author_email, authorName: l.feedbacks.author_name, feedbackId: l.feedbacks.id }] : []));
+}
 
 function fromDbRow(row: CorrectableDbRow): CorrectableRow {
   return {
@@ -369,19 +407,26 @@ export async function refreshEvolution(id: string, proposal: EvolutionProposal, 
     .update({
       ...toDbColumns(c),
       ...(common.riceRationale ? { rice_rationale: common.riceRationale } : {}),
+      last_run_id: runId,
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  const { error: topicError } = await client
+    .from("topics")
+    .update({
       ...(common.summary ? { summary: common.summary } : {}),
       grouping_confidence: common.groupingConfidence,
       ...(common.groupingDifferences ? { grouping_differences: common.groupingDifferences } : {}),
       last_run_id: runId,
     })
     .eq("id", id);
-  if (error) throw new Error(error.message);
+  if (topicError) throw new Error(topicError.message);
   await logCorrections(id, events, {
     aiSignals: c.aiSignals,
     aiEffortSize: c.aiEffortSize,
     aiRationale: common.riceRationale || row.rice_rationale,
     runId,
-    feedbackIds: row.evolution_feedbacks.flatMap((l) => (l.feedbacks ? [l.feedbacks.id] : [])),
+    feedbackIds: sourcesOf(row).map((f) => f.feedbackId),
   });
 }
 
@@ -438,20 +483,63 @@ export async function addSources(evolutionId: string, sources: { feedbackId: str
     let added = 0;
     for (const s of sources) {
       if (store.links.some((l) => l.evolutionId === evolutionId && l.feedbackId === s.feedbackId)) continue;
-      store.links.push({ evolutionId, feedbackId: s.feedbackId, quote: s.quote, clarity: s.clarity ?? null, signals: s.signals ?? null, runId });
+      store.links.push({ evolutionId, feedbackId: s.feedbackId, quote: s.quote, clarity: s.clarity ?? null, signals: s.signals ?? null, runId, linkedAt: new Date().toISOString() });
       added++;
     }
     return added;
   }
   const { data, error } = await createAdminClient()
-    .from("evolution_feedbacks")
+    .from("topic_feedbacks")
     .upsert(
-      sources.map((s) => ({ evolution_id: evolutionId, feedback_id: s.feedbackId, quote: s.quote, clarity: s.clarity ?? null, signals: (s.signals ?? null) as unknown as Json, run_id: runId })),
-      { onConflict: "evolution_id,feedback_id", ignoreDuplicates: true },
+      sources.map((s) => ({ topic_id: evolutionId, feedback_id: s.feedbackId, quote: s.quote, clarity: s.clarity ?? null, signals: (s.signals ?? null) as unknown as Json, run_id: runId })),
+      { onConflict: "topic_id,feedback_id", ignoreDuplicates: true },
     )
     .select("feedback_id");
   if (error) throw new Error(error.message);
   return data.length;
+}
+
+/**
+ * New requests on an existing evolution, from the grouping: its summary and
+ * grouping fields follow, the RICE stays as estimated ("+N depuis
+ * l'estimation" until the next "Estimer").
+ */
+export async function refreshEvolutionGrouping(
+  id: string,
+  update: { summary: string | null; groupingConfidence: GroupingConfidence; groupingDifferences: string | null },
+  runId: string,
+): Promise<void> {
+  if (!isAdminConfigured()) {
+    const evolution = memory().evolutions.find((e) => e.id === id);
+    if (!evolution) return;
+    if (update.summary) evolution.summary = update.summary;
+    evolution.groupingConfidence = update.groupingConfidence;
+    evolution.groupingDifferences = update.groupingDifferences ?? evolution.groupingDifferences;
+    evolution.updatedAt = new Date().toISOString();
+    return;
+  }
+  const { error } = await createAdminClient()
+    .from("topics")
+    .update({
+      ...(update.summary ? { summary: update.summary } : {}),
+      grouping_confidence: update.groupingConfidence,
+      ...(update.groupingDifferences ? { grouping_differences: update.groupingDifferences } : {}),
+      last_run_id: runId,
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+/** The RICE was just estimated, on this many requests. */
+export async function markEstimated(id: string, requests: number): Promise<void> {
+  const now = new Date().toISOString();
+  if (!isAdminConfigured()) {
+    const evolution = memory().evolutions.find((e) => e.id === id);
+    if (evolution) Object.assign(evolution, { estimatedAt: now, estimatedRequests: requests });
+    return;
+  }
+  const { error } = await createAdminClient().from("evolutions").update({ estimated_at: now, estimated_requests: requests }).eq("id", id);
+  if (error) throw new Error(error.message);
 }
 
 /* ---------- Written by the product owner ---------- */
@@ -481,7 +569,7 @@ export async function updateReach(id: string, value: number | null): Promise<voi
     aiEffortSize: row.ai_effort_size,
     aiRationale: row.rice_rationale,
     runId: row.last_run_id,
-    feedbackIds: row.evolution_feedbacks.flatMap((l) => (l.feedbacks ? [l.feedbacks.id] : [])),
+    feedbackIds: sourcesOf(row).map((f) => f.feedbackId),
   });
 }
 
@@ -530,7 +618,7 @@ export async function correctEvolution(
   const { data: current, error: readError } = await client.from("evolutions").select(CORRECTABLE_SELECT).eq("id", id).single();
   if (readError) throw new Error(readError.message);
   const row = current as unknown as CorrectableDbRow;
-  const sources = row.evolution_feedbacks.flatMap((l) => (l.feedbacks ? [{ authorEmail: l.feedbacks.author_email, authorName: l.feedbacks.author_name, feedbackId: l.feedbacks.id }] : []));
+  const sources = sourcesOf(row);
   const state = correctionState(fromDbRow(row), countCompanies(sources));
   if (!state) return false;
   const { state: next, event } = decide(state);
@@ -552,7 +640,8 @@ export async function updateEvolutionText(id: string, text: { title: string; pro
     Object.assign(evolution, text, { updatedAt: new Date().toISOString() });
     return;
   }
-  const { error } = await createAdminClient().from("evolutions").update(text).eq("id", id);
+  // Title, description and summary belong to the topic.
+  const { error } = await createAdminClient().from("topics").update(text).eq("id", id);
   if (error) throw new Error(error.message);
 }
 
@@ -669,13 +758,13 @@ export async function finishRun(id: string, result: RunResult): Promise<void> {
 }
 
 /** The latest run, finished or not. */
-export async function getLatestRun(): Promise<AnalysisRun | null> {
-  if (!isAdminConfigured()) return [...memory().runs].filter((r) => r.trigger !== "po_regroup").sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+/** The last run of these kinds: the groupings of new requests by default, or the estimations. */
+export async function getLatestRun(triggers: AnalysisRun["trigger"][] = ["manual", "cron"]): Promise<AnalysisRun | null> {
+  if (!isAdminConfigured()) return [...memory().runs].filter((r) => triggers.includes(r.trigger)).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
   const { data, error } = await createAdminClient()
     .from("analysis_runs")
     .select("*")
-    // The analyses of new requests only: a RICE recomputed after a split or a merge is not one.
-    .in("trigger", ["manual", "cron"])
+    .in("trigger", triggers)
     .order("started_at", { ascending: false })
     .limit(1);
   if (error) throw new Error(error.message);
@@ -792,25 +881,33 @@ export async function splitEvolution(
     Object.assign(stored, original ?? {}, { updatedAt: now });
   } else {
     const client = createAdminClient();
-    const { data: row, error: readError } = await client.from("evolutions").select("*").eq("id", id).single();
-    if (readError) throw new Error(readError.message);
-    const copy: Record<string, unknown> = { ...row };
-    for (const column of ["id", "created_at", "updated_at"]) delete copy[column];
+    const [{ data: topicRow, error: topicReadError }, { data: row, error: readError }] = await Promise.all([
+      client.from("topics").select("*").eq("id", id).single(),
+      client.from("evolutions").select("*").eq("id", id).single(),
+    ]);
+    if (topicReadError || readError) throw new Error((topicReadError ?? readError)!.message);
+    const without = <T extends object>(r: T, columns: string[]): T => {
+      const copy = { ...r } as Record<string, unknown>;
+      for (const column of columns) delete copy[column];
+      return copy as T;
+    };
+    // The summary described the whole group: the new one starts without.
     const { data: created, error: insertError } = await client
-      .from("evolutions")
-      .insert({ ...(copy as typeof row), title: draft.title, problem: draft.problem, summary: "" })
+      .from("topics")
+      .insert({ ...without(topicRow, ["id", "created_at", "updated_at"]), title: draft.title, problem: draft.problem, summary: "" })
       .select("id")
       .single();
     if (insertError) throw new Error(insertError.message);
     newId = created.id;
-    const { error: moveError } = await client.from("evolution_feedbacks").update({ evolution_id: newId }).eq("evolution_id", id).in("feedback_id", moved);
+    const { error: evolutionError } = await client.from("evolutions").insert({ ...without(row, ["created_at", "updated_at"]), id: newId });
+    const { error: moveError } = evolutionError ? { error: evolutionError } : await client.from("topic_feedbacks").update({ topic_id: newId }).eq("topic_id", id).in("feedback_id", moved);
     if (moveError) {
-      // Nothing moved: don't leave an empty copy behind.
-      await client.from("evolutions").delete().eq("id", newId);
+      // Nothing moved: don't leave an empty copy behind (its evolution goes with it).
+      await client.from("topics").delete().eq("id", newId);
       throw new Error(moveError.message);
     }
     if (original) {
-      const { error } = await client.from("evolutions").update(original).eq("id", id);
+      const { error } = await client.from("topics").update(original).eq("id", id);
       if (error) throw new Error(error.message);
     }
   }
@@ -846,21 +943,22 @@ export async function mergeEvolutions(keepId: string, removeId: string, text: { 
     Object.assign(store.evolutions.find((e) => e.id === keepId)!, { ...text, updatedAt: now });
   } else {
     const client = createAdminClient();
-    const { data: links, error: readError } = await client.from("evolution_feedbacks").select("feedback_id, quote, clarity, signals, run_id").eq("evolution_id", removeId);
+    const { data: links, error: readError } = await client.from("topic_feedbacks").select("feedback_id, quote, clarity, signals, run_id").eq("topic_id", removeId);
     if (readError) throw new Error(readError.message);
     // Copy first, delete after: a failure in between leaves the requests in both, never in none.
     if (links.length) {
       const { error } = await client
-        .from("evolution_feedbacks")
-        .upsert(links.map((l) => ({ ...l, evolution_id: keepId })), { onConflict: "evolution_id,feedback_id", ignoreDuplicates: true });
+        .from("topic_feedbacks")
+        .upsert(links.map((l) => ({ ...l, topic_id: keepId })), { onConflict: "topic_id,feedback_id", ignoreDuplicates: true });
       if (error) throw new Error(error.message);
     }
     // The PO's past corrections are fine-tuning data: kept, on the merged evolution.
     const { error: logError } = await client.from("rice_corrections").update({ evolution_id: keepId }).eq("evolution_id", removeId);
     if (logError) throw new Error(logError.message);
-    const { error: deleteError } = await client.from("evolutions").delete().eq("id", removeId);
+    // The topic goes, its evolution and its links with it (cascade).
+    const { error: deleteError } = await client.from("topics").delete().eq("id", removeId);
     if (deleteError) throw new Error(deleteError.message);
-    const { error: updateError } = await client.from("evolutions").update(text).eq("id", keepId);
+    const { error: updateError } = await client.from("topics").update(text).eq("id", keepId);
     if (updateError) throw new Error(updateError.message);
   }
 
@@ -881,9 +979,9 @@ export async function setSourceSignals(evolutionId: string, sources: { feedbackI
   const results = await Promise.all(
     sources.map((s) =>
       client
-        .from("evolution_feedbacks")
+        .from("topic_feedbacks")
         .update({ clarity: s.clarity, signals: s.signals as unknown as Json, run_id: runId })
-        .eq("evolution_id", evolutionId)
+        .eq("topic_id", evolutionId)
         .eq("feedback_id", s.feedbackId),
     ),
   );

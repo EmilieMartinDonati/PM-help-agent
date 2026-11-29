@@ -20,6 +20,10 @@ const bug = (partial: Partial<TriageResult>): TriageResult => ({
   featureId: null,
   isBlocking: false,
   isFeatureRequest: false,
+  isUsageQuestion: false,
+  isOpinion: false,
+  churnRisk: false,
+  churnSignal: null,
   ...partial,
 });
 
@@ -51,6 +55,16 @@ describe("decideTriage: what is critical is decided in code", () => {
     expect(decideTriage(bug({ moduleId: "nope", featureId: "nope" }), mockModules, 8)).toMatchObject({ moduleId: null, featureId: null, isCritical: false });
   });
 
+  it("keeps the natures, which add up, and the churn words only with a churn risk", () => {
+    const decision = decideTriage(
+      bug({ isBug: false, isFeatureRequest: true, isOpinion: true, churnRisk: true, churnSignal: "  Nous allons résilier.  " }),
+      mockModules,
+      8,
+    );
+    expect(decision).toMatchObject({ isFeatureRequest: true, isOpinion: true, isUsageQuestion: false, churnRisk: true, churnSignal: "Nous allons résilier." });
+    expect(decideTriage(bug({ churnRisk: false, churnSignal: "rien" }), mockModules, 8).churnSignal).toBeNull();
+  });
+
   it("drops bug fields on non-bugs and keeps the feature request flag", () => {
     const decision = decideTriage(bug({ isBug: false, isBlocking: true, isFeatureRequest: true }), mockModules, 8);
     expect(decision).toMatchObject({ isBug: false, isCritical: false, bugSummary: null, isBlocking: null, isFeatureRequest: true });
@@ -67,6 +81,16 @@ describe("rule-based triage (without LLM key)", () => {
   it("gets bug yes/no right on at least 85 % of the demo data", () => {
     const right = items.filter((i) => heuristicTriage(i, mockModules).isBug === Boolean(i.expected.bug)).length;
     expect(right / items.length).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it("finds the usage questions, the opinions and the churn risks of the demo", () => {
+    const rate = (key: "usage" | "opinion" | "churn", got: (r: TriageResult) => boolean) =>
+      items.filter((i) => got(heuristicTriage(i, mockModules)) === Boolean(i.expected[key])).length / items.length;
+    expect(rate("usage", (r) => r.isUsageQuestion)).toBeGreaterThanOrEqual(0.9);
+    expect(rate("opinion", (r) => r.isOpinion)).toBeGreaterThanOrEqual(0.85);
+    expect(rate("churn", (r) => r.churnRisk)).toBeGreaterThanOrEqual(0.95);
+    const churn = heuristicTriage(items.find((i) => i.id === "tp-25")!, mockModules);
+    expect(churn).toMatchObject({ churnRisk: true, churnSignal: "Nous allons résilier à la fin du trimestre." });
   });
 
   it("flags the blocking outages of the demo", () => {
@@ -97,7 +121,7 @@ describe("dev-channel alert", () => {
     expect(json).toContain("Bloquant");
     expect(json).toContain("★☆☆☆☆");
     expect(json).toContain("https://www.trustpilot.com/reviews/abc");
-    expect(json).toContain("https://app.example.com/issues");
+    expect(json).toContain("https://app.example.com/topics");
     // Slack mrkdwn escaping.
     expect(json).toContain("Julien &lt;M.&gt;");
     expect(json).toContain("bloquée &amp; rien");

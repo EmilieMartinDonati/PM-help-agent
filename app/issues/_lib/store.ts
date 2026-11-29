@@ -30,10 +30,10 @@ function memory(): MemoryStore {
 }
 
 const FEEDBACK_COLUMNS =
-  "id, source, external_id, author_name, author_email, subject, body, rating, received_at, source_url, triaged_at, is_bug, is_feature_request, module_id, feature_id, is_blocking, is_critical, bug_status, alerted_at, analyzed, bug_summary, alert_grouped_with, triage_rules_version";
+  "id, source, external_id, author_name, author_email, subject, body, rating, received_at, source_url, triaged_at, is_bug, is_feature_request, is_usage_question, is_opinion, churn_risk, churn_signal, module_id, feature_id, is_blocking, is_critical, bug_status, alerted_at, analyzed, bug_summary, alert_grouped_with, triage_rules_version";
 
-/** Every column except the raw payload and created_at (not needed by the app). */
-type FeedbackRow = Omit<Tables<"feedbacks">, "raw" | "created_at">;
+/** Every column except the raw payload, created_at and the grouping dates (not needed by the app; topics/_lib/store.ts reads those). */
+type FeedbackRow = Omit<Tables<"feedbacks">, "raw" | "created_at" | "bug_grouped_at" | "usage_grouped_at" | "opinion_grouped_at">;
 
 function toFeedback(row: FeedbackRow): Feedback {
   return {
@@ -50,6 +50,10 @@ function toFeedback(row: FeedbackRow): Feedback {
     triagedAt: row.triaged_at,
     isBug: row.is_bug,
     isFeatureRequest: row.is_feature_request,
+    isUsageQuestion: row.is_usage_question,
+    isOpinion: row.is_opinion,
+    churnRisk: row.churn_risk,
+    churnSignal: row.churn_signal,
     moduleId: row.module_id,
     featureId: row.feature_id,
     isBlocking: row.is_blocking,
@@ -90,6 +94,10 @@ export async function insertFeedbacks(items: NewFeedback[]): Promise<IngestResul
         triagedAt: null,
         isBug: false,
         isFeatureRequest: false,
+        isUsageQuestion: false,
+        isOpinion: false,
+        churnRisk: false,
+        churnSignal: null,
         moduleId: null,
         featureId: null,
         isBlocking: null,
@@ -164,7 +172,9 @@ export async function listFeedbackPage({
   if (category === "requests" && pending) query = query.eq("analyzed", false);
   if (category === "bugs") query = query.eq("is_bug", true).eq("is_critical", false);
   if (category === "critical") query = query.eq("is_critical", true);
-  if (category === "other") query = query.eq("is_bug", false).eq("is_feature_request", false);
+  if (category === "usage") query = query.eq("is_usage_question", true);
+  if (category === "opinions") query = query.eq("is_opinion", true);
+  if (category === "other") query = query.eq("is_bug", false).eq("is_feature_request", false).eq("is_usage_question", false).eq("is_opinion", false);
   // One extra row tells whether there is a next page.
   const { data, error } = await query.range(offset, offset + limit);
   if (error) throw new Error(`Impossible de charger les feedbacks : ${error.message}`);
@@ -184,7 +194,9 @@ export interface FeedbackCounts {
   /** Feature requests, and those not yet grouped into an evolution. */
   requests: number;
   pendingRequests: number;
-  /** Neither a bug nor a request (not yet triaged included). */
+  usage: number;
+  opinions: number;
+  /** None of the natures (not yet triaged included). */
   other: number;
 }
 
@@ -207,6 +219,8 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
       nonCriticalBugs: all.filter((f) => inCategory(f, "bugs")).length,
       requests: all.filter((f) => inCategory(f, "requests")).length,
       pendingRequests: all.filter((f) => inCategory(f, "requests", true)).length,
+      usage: all.filter((f) => inCategory(f, "usage")).length,
+      opinions: all.filter((f) => inCategory(f, "opinions")).length,
       other: all.filter((f) => inCategory(f, "other")).length,
     };
   }
@@ -217,7 +231,7 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
     return value ?? 0;
   };
   const base = () => client.from("feedbacks").select("id", { count: "exact", head: true });
-  const [total, email, trustpilot, gorgias, bugs, critical, alerted, grouped, pendingTriage, nonCriticalBugs, requests, pendingRequests, other] = await Promise.all([
+  const [total, email, trustpilot, gorgias, bugs, critical, alerted, grouped, pendingTriage, nonCriticalBugs, requests, pendingRequests, usage, opinions, other] = await Promise.all([
     count((q) => q),
     count((q) => q.eq("source", "email")),
     count((q) => q.eq("source", "trustpilot")),
@@ -230,7 +244,9 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
     count((q) => q.eq("is_bug", true).eq("is_critical", false)),
     count((q) => q.eq("is_feature_request", true)),
     count((q) => q.eq("is_feature_request", true).eq("analyzed", false)),
-    count((q) => q.eq("is_bug", false).eq("is_feature_request", false)),
+    count((q) => q.eq("is_usage_question", true)),
+    count((q) => q.eq("is_opinion", true)),
+    count((q) => q.eq("is_bug", false).eq("is_feature_request", false).eq("is_usage_question", false).eq("is_opinion", false)),
   ]);
   return {
     total,
@@ -243,6 +259,8 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
     nonCriticalBugs,
     requests,
     pendingRequests,
+    usage,
+    opinions,
     other,
   };
 }
@@ -290,6 +308,10 @@ export interface TriageUpdate {
   feedbackId: string;
   isBug: boolean;
   isFeatureRequest: boolean;
+  isUsageQuestion: boolean;
+  isOpinion: boolean;
+  churnRisk: boolean;
+  churnSignal: string | null;
   bugSummary: string | null;
   moduleId: string | null;
   featureId: string | null;
@@ -327,6 +349,10 @@ export async function saveTriage(update: TriageUpdate): Promise<boolean> {
       triagedAt: now,
       isBug: update.isBug,
       isFeatureRequest: update.isFeatureRequest,
+      isUsageQuestion: update.isUsageQuestion,
+      isOpinion: update.isOpinion,
+      churnRisk: update.churnRisk,
+      churnSignal: update.churnSignal,
       bugSummary: update.bugSummary,
       moduleId: update.moduleId,
       featureId: update.featureId,
@@ -343,6 +369,10 @@ export async function saveTriage(update: TriageUpdate): Promise<boolean> {
       triaged_at: now,
       is_bug: update.isBug,
       is_feature_request: update.isFeatureRequest,
+      is_usage_question: update.isUsageQuestion,
+      is_opinion: update.isOpinion,
+      churn_risk: update.churnRisk,
+      churn_signal: update.churnSignal,
       bug_summary: update.bugSummary,
       module_id: update.moduleId,
       feature_id: update.featureId,
@@ -377,22 +407,6 @@ export async function listPendingAlerts(sinceIso: string): Promise<Feedback[]> {
     .order("received_at", { ascending: true });
   if (error) throw new Error(error.message);
   return data.map(toFeedback);
-}
-
-/** The feedback whose alert for this module went out since `sinceIso`, if any. */
-export async function findRecentAlert(moduleId: string, sinceIso: string): Promise<string | null> {
-  if (!isAdminConfigured()) {
-    return memory().feedbacks.find((f) => f.moduleId === moduleId && f.alertedAt && f.alertedAt >= sinceIso)?.id ?? null;
-  }
-  const { data, error } = await createAdminClient()
-    .from("feedbacks")
-    .select("id")
-    .eq("module_id", moduleId)
-    .gte("alerted_at", sinceIso)
-    .order("alerted_at", { ascending: false })
-    .limit(1);
-  if (error) throw new Error(error.message);
-  return data[0]?.id ?? null;
 }
 
 /** Marks the alert as being sent; false if another run got there first. */

@@ -26,11 +26,15 @@ export interface BugAlertContext {
   /** Public URL of the app, for the "Ouvrir dans l'app" button. */
   appUrl?: string | null;
   test?: boolean;
+  /** The bug topic the report was grouped into: its title and how many reported it. */
+  topic?: { title: string; reports: number; companies: number };
 }
 
 /** The dev-channel message for a critical bug (Slack Block Kit). */
 export function buildBugAlert(feedback: Feedback, context: BugAlertContext): SlackMessage {
-  const title = feedback.bugSummary ?? feedback.subject ?? "Bug critique signalé";
+  const title = context.topic?.title ?? feedback.bugSummary ?? feedback.subject ?? "Bug critique signalé";
+  const reports = context.topic?.reports ?? 1;
+  const companies = context.topic?.companies ?? 1;
   const where = context.moduleName ?? "Module inconnu";
   const prefix = context.test ? "[TEST] " : "";
   const reason =
@@ -50,7 +54,7 @@ export function buildBugAlert(feedback: Feedback, context: BugAlertContext): Sla
     context.appUrl && {
       type: "button",
       text: { type: "plain_text", text: "Ouvrir dans l'app" },
-      url: `${context.appUrl.replace(/\/$/, "")}/issues`,
+      url: `${context.appUrl.replace(/\/$/, "")}/topics`,
       style: "primary",
     },
   ].filter(Boolean);
@@ -66,14 +70,15 @@ export function buildBugAlert(feedback: Feedback, context: BugAlertContext): Sla
           { type: "mrkdwn", text: `*Pourquoi critique*\n${escape(reason)}` },
           { type: "mrkdwn", text: `*Fonctionnalité*\n${escape(context.feature?.name ?? "Non identifiée")}` },
           { type: "mrkdwn", text: `*Canal*\n${escape(channel)}` },
-          { type: "mrkdwn", text: `*Client*\n${escape(author)}` },
+          { type: "mrkdwn", text: `*${reports > 1 ? "Premier client" : "Client"}*\n${escape(author)}` },
+          { type: "mrkdwn", text: `*Signalements*\n${reports} signalement${reports > 1 ? "s" : ""} · ${companies} client${companies > 1 ? "s" : ""}` },
         ],
       },
       { type: "section", text: { type: "mrkdwn", text: `>${escape(excerpt(feedback.body))}` } },
       ...(buttons.length ? [{ type: "actions", elements: buttons }] : []),
       {
         type: "context",
-        elements: [{ type: "mrkdwn", text: "Les autres signalements sur ce module dans l'heure seront regroupés avec celui-ci dans l'app." }],
+        elements: [{ type: "mrkdwn", text: "Les prochains signalements de ce bug seront regroupés avec celui-ci dans l'app (vue Sujets), sans nouvelle alerte pendant 24 h." }],
       },
     ],
   };

@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { saveFormulaAction } from "../actions";
 import {
   ALIGNMENT_LABELS,
+  CHURN_LABELS,
   CLASSIC_RICE,
   FACTORS,
   formulaLabel,
@@ -12,6 +13,7 @@ import {
   PREMIUM_CHOICES,
   WEIGHT_CHOICES,
   type Alignment,
+  type ChurnLevel,
   type FormulaConfig,
   type FormulaInput,
 } from "@/app/evolutions/_lib/formula";
@@ -25,7 +27,7 @@ export interface FormulaSample {
 const DEMO_SAMPLES: FormulaSample[] = [
   { title: "Export PDF des rapports", input: { requests: 6, premiumRequests: 0, impact: 2, confidence: 0.8, effort: 2, criticity: 3, alignment: "neutral" } },
   { title: "Tâches récurrentes", input: { requests: 4, premiumRequests: 2, impact: 2, confidence: 0.8, effort: 2, criticity: 9, alignment: "aligned" } },
-  { title: "Accès invités sur un projet", input: { requests: 3, premiumRequests: 2, impact: 2, confidence: 1, effort: 4, criticity: 7, alignment: "aligned" } },
+  { title: "Accès invités sur un projet", input: { requests: 3, premiumRequests: 2, impact: 2, confidence: 1, effort: 4, criticity: 7, alignment: "aligned", churnRequests: 1, premiumChurnRequests: 1 } },
   { title: "Mode sombre", input: { requests: 5, premiumRequests: 0, impact: 0.5, confidence: 1, effort: 1, criticity: 2, alignment: "off" } },
 ];
 
@@ -72,6 +74,7 @@ export default function FormulaEditor({ initial, samples }: { initial: FormulaCo
 
   const setWeight = (key: keyof FormulaConfig["weights"], w: number) => setConfig((c) => ({ ...c, weights: { ...c.weights, [key]: w } }));
   const setAlignment = (key: Alignment, v: number) => setConfig((c) => ({ ...c, alignmentCoefficients: { ...c.alignmentCoefficients, [key]: v } }));
+  const setChurn = (key: ChurnLevel, v: number) => setConfig((c) => ({ ...c, churnCoefficients: { ...c.churnCoefficients, [key]: v } }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -108,26 +111,22 @@ export default function FormulaEditor({ initial, samples }: { initial: FormulaCo
             <Segmented label="Multiplicateur premium" value={config.premiumMultiplier} choices={PREMIUM_CHOICES} render={(v) => (v === 1 ? "1 demande" : `${v} demandes`)} onChange={(v) => setConfig((c) => ({ ...c, premiumMultiplier: v }))} />
           </div>
 
-          <h3 className={`mb-1 mt-5 text-sm font-semibold ${config.weights.alignment === 0 ? "opacity-60" : ""}`}>Coefficients d&apos;alignement</h3>
-          <div className={`grid grid-cols-3 gap-2 ${config.weights.alignment === 0 ? "opacity-60" : ""}`}>
-            {(Object.keys(ALIGNMENT_LABELS) as Alignment[]).map((key) => (
-              <label key={key} className="flex flex-col gap-1 rounded-lg border border-zinc-200 p-2.5 text-xs dark:border-zinc-800">
-                <span className="text-zinc-500">{ALIGNMENT_LABELS[key]}</span>
-                <span className="flex items-center gap-1 text-base font-semibold">
-                  ×
-                  <input
-                    type="number"
-                    step={0.1}
-                    min={0.1}
-                    max={3}
-                    value={config.alignmentCoefficients[key]}
-                    onChange={(e) => setAlignment(key, Math.min(3, Math.max(0.1, Number(e.target.value) || 1)))}
-                    className="w-16 rounded border border-zinc-300 bg-white px-1.5 py-0.5 tabular-nums dark:border-zinc-700 dark:bg-zinc-900"
-                  />
-                </span>
-              </label>
-            ))}
-          </div>
+          <Coefficients
+            title="Coefficients d'alignement"
+            off={config.weights.alignment === 0}
+            labels={ALIGNMENT_LABELS}
+            values={config.alignmentCoefficients}
+            onChange={setAlignment}
+          />
+
+          <Coefficients
+            title="Coefficients de risque de churn"
+            hint="Repéré au tri sur chaque demande ; « premium » si le client à risque est sur un domaine premium."
+            off={config.weights.churn === 0}
+            labels={CHURN_LABELS}
+            values={config.churnCoefficients}
+            onChange={setChurn}
+          />
         </div>
 
         <div>
@@ -191,6 +190,49 @@ export default function FormulaEditor({ initial, samples }: { initial: FormulaCo
         >
           {pending ? "Enregistrement…" : "Enregistrer la formule"}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** One coefficient per level of a factor (alignment, churn risk). */
+function Coefficients<K extends string>({
+  title,
+  hint,
+  off,
+  labels,
+  values,
+  onChange,
+}: {
+  title: string;
+  hint?: string;
+  off: boolean;
+  labels: Record<K, string>;
+  values: Record<K, number>;
+  onChange: (key: K, value: number) => void;
+}) {
+  return (
+    <div className={off ? "opacity-60" : ""}>
+      <h3 className="mb-1 mt-5 text-sm font-semibold">{title}</h3>
+      {hint && <p className="mb-2 text-xs text-zinc-500">{hint}</p>}
+      <div className="grid grid-cols-3 gap-2">
+        {(Object.keys(labels) as K[]).map((key) => (
+          <label key={key} className="flex flex-col gap-1 rounded-lg border border-zinc-200 p-2.5 text-xs dark:border-zinc-800">
+            <span className="text-zinc-500">{labels[key]}</span>
+            <span className="flex items-center gap-1 text-base font-semibold">
+              ×
+              <input
+                type="number"
+                step={0.1}
+                min={0.1}
+                max={3}
+                value={values[key]}
+                onChange={(e) => onChange(key, Math.min(3, Math.max(0.1, Number(e.target.value) || 1)))}
+                className="w-16 rounded border border-zinc-300 bg-white px-1.5 py-0.5 tabular-nums dark:border-zinc-700 dark:bg-zinc-900"
+              />
+            </span>
+          </label>
+        ))}
       </div>
     </div>
   );

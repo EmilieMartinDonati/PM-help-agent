@@ -25,7 +25,17 @@ const REQUEST = [
   "une vraie app", "app mobile", "application mobile", "integration",
 ];
 // Questions about how to use the product are neither bugs nor requests.
-const SUPPORT_QUESTION = ["comment ", "ou puis-je", "ou trouver"];
+const SUPPORT_QUESTION = ["comment ", "ou puis-je", "ou trouver", "combien coute", "au prorata"];
+// An overall judgment of the product or the service.
+const OPINION = [
+  "satisfait", "satisfaits", "contents", "adorent", "adore", "bravo", "excellent", "excellente", "parfait",
+  "le meilleur", "tres bon", "tres complet", "au top", "decu", "decus", "decevant", "trop cher", "le support",
+];
+// The customer may leave.
+const CHURN = [
+  "resilier", "resilie", "resilions", "resiliation", "pas renouveler", "renouvellement", "pour garder l'outil", "changer d'outil",
+  "passer a la concurrence", "un concurrent", "nous partons", "on part", "quitter l'outil",
+];
 
 /** Whole words or phrases only: "possible de" must not match "impossible de". */
 function hasWord(text: string, word: string): boolean {
@@ -60,6 +70,7 @@ export function heuristicTriage(feedback: { id: string; subject: string | null; 
   const isBug = !isQuestion && hasAny(text, BUG);
   const isFeatureRequest = !isQuestion && hasAny(text, REQUEST);
   const target = isBug ? findTarget(text, modules) : null;
+  const churnWord = CHURN.find((w) => hasWord(text, w));
 
   return {
     feedbackId: feedback.id,
@@ -69,5 +80,15 @@ export function heuristicTriage(feedback: { id: string; subject: string | null; 
     featureId: target?.featureId ?? null,
     isBlocking: isBug ? hasAny(text, BLOCKING) : null,
     isFeatureRequest,
+    isUsageQuestion: hasAny(text, SUPPORT_QUESTION) && !isBug && !isFeatureRequest,
+    isOpinion: hasAny(text, OPINION),
+    churnRisk: Boolean(churnWord),
+    churnSignal: churnWord ? sentenceWith(`${feedback.subject ?? ""}. ${feedback.body}`, churnWord) : null,
   };
+}
+
+/** The sentence of the message that contains the word (accents ignored). */
+function sentenceWith(original: string, word: string): string {
+  const sentences = original.split(/(?<=[.!?\n])\s+/);
+  return (sentences.find((s) => normalize(s).includes(word)) ?? original).trim().slice(0, 200);
 }

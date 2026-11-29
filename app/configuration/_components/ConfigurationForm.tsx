@@ -25,9 +25,9 @@ export default function ConfigurationForm({ status, dataSource }: ConfigurationF
     <Form noValidate className="flex flex-col gap-4">
       <div className="sticky top-14 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-black/90">
         <div>
-          <h1 className="text-xl font-semibold">Configuration</h1>
+          <h2 className="text-lg font-semibold">Modules et fonctionnalités</h2>
           <p className="text-sm text-zinc-500">
-            Modules et fonctionnalités de votre produit.{" "}
+            Le découpage de votre produit, avec la criticité de chaque partie.{" "}
             {paths.size > 0 && (
               <span className="text-amber-700 dark:text-amber-400">
                 {paths.size} champ{paths.size > 1 ? "s" : ""} pré-rempli{paths.size > 1 ? "s" : ""} par l&apos;IA à relire.

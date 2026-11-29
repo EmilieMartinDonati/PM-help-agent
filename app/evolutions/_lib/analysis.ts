@@ -3,19 +3,20 @@ import { instructionsBlock } from "@/app/agent/_lib/rules";
 import { getRuleSet } from "@/app/agent/_lib/store";
 import { getModules } from "@/app/configuration/_lib/repository";
 import { listPendingRequests, markAnalyzed } from "@/app/issues/_lib/store";
-import { analysisModelsLabel, resolveAnalysisModels, resolveModel } from "@/lib/llm";
-import { alignEvolutions } from "./alignment";
-import { ANALYSIS_BATCH_SIZE, analyzeWithLlm } from "./analysis-llm";
+import { resolveGroupingModel } from "@/lib/llm";
+import { ANALYSIS_BATCH_SIZE, groupRequestsWithLlm } from "./analysis-llm";
 import { planAnalysis } from "./analysis-plan";
 import { heuristicAnalysis } from "./heuristic-analysis";
 import { companyKey, requestSignalsFromLegacy } from "./rice-signals";
-import { addSources, createEvolution, createRun, finishRun, getLatestRun, listEvolutions, refreshEvolution, type RunResult } from "./store";
+import { addSources, createEvolution, createRun, finishRun, getLatestRun, listEvolutions, refreshEvolutionGrouping, type RunResult } from "./store";
 
 /*
  * Evolutions analysis: groups the feature requests not analyzed yet into
- * evolutions (new or existing), by batches. Triggered by the button or by
- * the cron (twice a day). Two LLM calls per batch (analysis-llm.ts): the
- * grouping, then the RICE signals of the groups found.
+ * evolutions (new or existing), by batches. Triggered by the cron (twice a
+ * day) or by "Regrouper" in Sujets. The grouping call only: the RICE is
+ * estimated when the product owner clicks "Estimer" (regroup.ts), so a new
+ * evolution is "Non estimée" and an existing one shows "+N depuis
+ * l'estimation".
  */
 
 const MAX_BATCHES_PER_RUN = 3;
@@ -32,8 +33,8 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
     return { status: "already_running" };
   }
 
-  const models = resolveAnalysisModels();
-  const model = analysisModelsLabel(models) ?? "rules";
+  const grouping = resolveGroupingModel();
+  const model = grouping?.label ?? "rules";
   const ruleSet = await getRuleSet("analysis");
   const instructions = instructionsBlock(ruleSet.instructions);
   const runId = await createRun(trigger, model, ruleSet.version);
@@ -51,10 +52,8 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
       const existing = evolutions.map((e) => ({ id: e.id, title: e.title, summary: e.summary, kind: e.kind }));
 
       let answer;
-      if (models) {
-        // The RICE call re-reads what earlier requests said about the evolutions they join.
-        const existingQuotes = Object.fromEntries(evolutions.map((e) => [e.id, e.sources.map((s) => s.quote)]));
-        const llm = await analyzeWithLlm(pending, existing, modules, models, instructions, existingQuotes);
+      if (grouping) {
+        const llm = await groupRequestsWithLlm(pending, existing, modules, grouping, instructions);
         answer = llm.evolutions;
         result.inputTokens += llm.usage.inputTokens;
         result.outputTokens += llm.usage.outputTokens;
@@ -85,7 +84,8 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
         result.evolutionsCreated++;
       }
       for (const update of plan.updates) {
-        await refreshEvolution(update.id, update.proposal, runId);
+        const { summary, groupingConfidence, groupingDifferences } = update.proposal;
+        await refreshEvolutionGrouping(update.id, { summary, groupingConfidence, groupingDifferences }, runId);
         if ((await addSources(update.id, update.sources, runId)) > 0) result.evolutionsUpdated++;
       }
 
@@ -93,16 +93,6 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
       result.feedbacksProcessed += pending.length;
     }
 
-    // Then the strategic alignment of new evolutions (and of all of them if the strategy changed).
-    try {
-      const alignment = await alignEvolutions(resolveModel());
-      result.inputTokens += alignment.inputTokens;
-      result.outputTokens += alignment.outputTokens;
-      if (alignment.judged) console.log(`[evolutions analysis] alignement : ${alignment.judged} évolutions évaluées`);
-    } catch (error) {
-      // Not worth failing the analysis: it will be retried at the next one.
-      console.error("[evolutions alignment]", error);
-    }
   } catch (error) {
     console.error("[evolutions analysis]", error);
     result.status = "failed";

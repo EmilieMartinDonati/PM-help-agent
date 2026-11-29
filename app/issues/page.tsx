@@ -23,18 +23,20 @@ export default function IssuesPage() {
 async function IssuesData() {
   // Read the feedbacks on every request.
   await connection();
-  const [requestsPending, requestsAll, bugs, critical, other, counts, { modules }, triageSettings] = await Promise.all([
+  const [requestsPending, requestsAll, bugs, critical, usage, opinions, other, counts, { modules }, triageSettings] = await Promise.all([
     // One first page per tab (refreshed every minute); the Demandes tab opens on what waits for an analysis.
     listFeedbackPage({ category: "requests", pending: true }),
     listFeedbackPage({ category: "requests" }),
     listFeedbackPage({ category: "bugs" }),
     listFeedbackPage({ category: "critical" }),
+    listFeedbackPage({ category: "usage" }),
+    listFeedbackPage({ category: "opinions" }),
     listFeedbackPage({ category: "other" }),
     getFeedbackCounts(),
     getModules(),
     getTriageSettings(),
   ]);
-  const firstPages = { "requests:pending": requestsPending, "requests:all": requestsAll, bugs, critical, other };
+  const firstPages = { "requests:pending": requestsPending, "requests:all": requestsAll, bugs, critical, usage, opinions, other };
   // Names only, to label bugs with their module and feature.
   const catalog = Object.fromEntries(
     modules.flatMap((m) => [

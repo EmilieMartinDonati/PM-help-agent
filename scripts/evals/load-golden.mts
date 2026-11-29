@@ -1,7 +1,7 @@
 /** The golden dataset for the evaluation scripts: from Supabase when configured (as in the app), else the demo one. */
 import { createClient } from "@supabase/supabase-js";
-import { defaultGoldenDataset, type GoldenDataset } from "../../app/agent/_lib/golden";
-import { datasetFromRows } from "../../app/agent/_lib/golden-rows";
+import { defaultGoldenDataset, type GoldenDataset } from "../../app/quality/_lib/golden/golden";
+import { datasetFromRows } from "../../app/quality/_lib/golden/golden-rows";
 import type { Database } from "../../lib/supabase/database.types";
 
 export async function loadGolden(): Promise<{ dataset: GoldenDataset; from: string }> {

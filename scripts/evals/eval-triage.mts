@@ -1,5 +1,5 @@
 /**
- * Measures the triage on the annotated demo data (68 feedbacks with their
+ * Measures the triage on the annotated demo data (71 feedbacks with their
  * expected answer), with the LLM if a key is set, otherwise with the rules.
  * Uses the default rules (the Agent tab's rules live in the database: use the
  * "Tester" button there to measure them).
@@ -8,14 +8,14 @@
  *   npm run eval:triage -- --rules   # force the rule-based triage
  */
 import { buildRuleSet, defaultTriageSettings } from "../../app/agent/_lib/rules";
-import { evaluateTriage } from "../../app/agent/_lib/triage-eval";
+import { evaluateTriage } from "../../app/quality/_lib/triage/triage-eval";
 import { mockModules } from "../../app/configuration/_lib/mock-modules";
 import { criticalThreshold } from "../../app/issues/_lib/triage-rules";
-import { resolveModel } from "../../lib/llm";
+import { resolveTriageModel } from "../../lib/llm";
 import { withLlmScope } from "../../lib/llm-usage";
 import { loadGolden } from "./load-golden.mjs";
 
-const resolved = process.argv.includes("--rules") ? null : resolveModel();
+const resolved = process.argv.includes("--rules") ? null : resolveTriageModel();
 const ruleSet = buildRuleSet("triage", defaultTriageSettings(criticalThreshold()), []);
 const golden = await loadGolden();
 console.log(`Jeu de référence : ${golden.from} · ${golden.dataset.feedbacks.length} feedbacks`);
@@ -27,5 +27,8 @@ console.log(`  Bug oui/non        ${pct(r.bug, r.total)}`);
 console.log(`  Demande oui/non    ${pct(r.request, r.total)}`);
 console.log(`  Critique oui/non   ${pct(r.critical, r.total)}`);
 console.log(`  Bon module (bugs)  ${pct(r.module, r.bugs)}`);
+console.log(`  Question d'usage   ${pct(r.usage, r.total)}`);
+console.log(`  Avis oui/non       ${pct(r.opinion, r.total)}`);
+console.log(`  Churn trouvés      ${r.churnFound}/${r.churnExpected} · ${r.churnFalse} signalé(s) à tort`);
 if (resolved) console.log(`  Tokens             ${r.inputTokens} en entrée + ${r.outputTokens} en sortie`);
 if (r.mistakes.length) console.log(`\nErreurs :\n  ${r.mistakes.join("\n  ")}`);

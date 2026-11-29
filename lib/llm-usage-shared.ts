@@ -9,13 +9,16 @@ export const USAGE_LABELS: Record<LlmUsageKind, string> = {
   analysis: "Analyse des évolutions (ancien appel unique)",
   grouping: "Regroupement des demandes",
   rice: "Estimation RICE",
+  effort: "Estimation de l'effort",
   alignment: "Alignement stratégique",
   user_stories: "Rédaction des user stories",
   user_stories_review: "Relecture des user stories",
   configuration: "Assistant de configuration",
   eval_triage: "Évaluation du tri",
   eval_analysis: "Évaluation de l'analyse",
+  eval_grouping: "Évaluation du regroupement",
   eval_rice: "Évaluation du RICE",
+  eval_effort: "Évaluation de l'effort",
 };
 
 export interface LlmCallContext {

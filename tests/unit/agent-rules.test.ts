@@ -52,7 +52,19 @@ describe("agent rules", () => {
 describe("triage decision with the Agent tab rules", () => {
   const calendar = mockModules.find((m) => m.name === "Vues")!.features.find((f) => f.name === "Calendrier")!; // 6
   const views = mockModules.find((m) => m.name === "Vues")!;
-  const bug: TriageResult = { feedbackId: "f", isBug: true, bugSummary: "x", moduleId: null, featureId: calendar.id, isBlocking: false, isFeatureRequest: false };
+  const bug: TriageResult = {
+    feedbackId: "f",
+    isBug: true,
+    bugSummary: "x",
+    moduleId: null,
+    featureId: calendar.id,
+    isBlocking: false,
+    isFeatureRequest: false,
+    isUsageQuestion: false,
+    isOpinion: false,
+    churnRisk: false,
+    churnSignal: null,
+  };
 
   it("makes every bug of an 'always critical' module critical", () => {
     expect(decideTriage(bug, mockModules, { threshold: 8 }).isCritical).toBe(false);

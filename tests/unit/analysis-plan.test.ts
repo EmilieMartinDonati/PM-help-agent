@@ -93,12 +93,15 @@ describe("two calls: grouping then RICE", () => {
     requests: [{ feedbackId: "a", clarity: "solution_only", severity: "blocking", workaroundCost: "none", frequency: "daily", audience: "team", businessStakes: "none" }],
     agreement: "same",
     overallImpact: "high",
-    effortSize: "S",
     rationale: "ok",
   });
 
   it("joins each group to its estimate by ref, and flags a missing one", () => {
-    const merged = mergeGroups([group({ confidence: "low", differences: "  PDF ou Excel  " }), group({ title: "Mode sombre" })], new Map([["g1", estimate("g1")]]));
+    const merged = mergeGroups(
+      [group({ confidence: "low", differences: "  PDF ou Excel  " }), group({ title: "Mode sombre" })],
+      new Map([["g1", estimate("g1")]]),
+      new Map([["g1", { ref: "g1", reasoning: "Un format d'export.", effortSize: "S" as const }]]),
+    );
     expect(merged[0]).toMatchObject({ title: "Export Excel", effortSize: "S", groupingConfidence: "low", groupingDifferences: "PDF ou Excel" });
     expect(merged[0]).not.toHaveProperty("ref");
     expect(merged[0].sources).toEqual([{ feedbackId: "a", quote: "Excel", clarity: "solution_only", signals: { severity: "blocking", workaroundCost: "none", frequency: "daily", audience: "team", businessStakes: "none" } }]);

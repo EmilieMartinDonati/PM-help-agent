@@ -9,7 +9,7 @@ const GROUPS = [
   { key: "data", label: "Feedbacks, évolutions et user stories", hint: "Les emails déjà reçus ne seront pas réimportés : seuls les nouveaux arrivent." },
   { key: "configuration", label: "Configuration", hint: "Modules, fonctionnalités, personas, stratégie et clients premium." },
   { key: "rules", label: "Règles de l'agent", hint: "Réglages du tri, formule de priorisation, consignes : retour aux valeurs par défaut." },
-  { key: "evaluations", label: "Évaluations", hint: "Toutes les versions évaluées (Qualité → Évaluations) et les réponses du modèle enregistrées pour les rejouer. Le jeu de référence est gardé." },
+  { key: "evaluations", label: "Évaluations", hint: "Toutes les versions évaluées (Qualité → Regroupement / RICE → Évaluations) et les réponses du modèle enregistrées pour les rejouer. Le jeu de référence est gardé." },
   { key: "costs", label: "Traces des coûts", hint: "Tous les appels LLM enregistrés : l'onglet Coûts repart de zéro." },
 ] as const;
 

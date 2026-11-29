@@ -2,18 +2,21 @@ import "server-only";
 import { instructionsBlock } from "@/app/agent/_lib/rules";
 import { getRuleSet } from "@/app/agent/_lib/store";
 import { getModules } from "@/app/configuration/_lib/repository";
-import { resolveModel } from "@/lib/llm";
+import { resolveTriageModel } from "@/lib/llm";
 import { notifyCriticalBugs, type AlertStats } from "./bug-alerts";
 import { heuristicTriage } from "./heuristic-triage";
 import { TRIAGE_BATCH_SIZE, triageWithLlm, type TriageUsage } from "./triage-llm";
 import { decideTriage } from "./triage-rules";
 import type { TriageResult } from "./triage-schema";
 import { listUntriaged, saveTriage } from "./store";
+import { groupPendingBugs, type GroupingStats } from "@/app/topics/_lib/grouping";
 
 /*
- * Triage of new feedbacks, in batches: bug and/or feature request, affected
- * module and feature, blocking or not. The critical decision is taken in code
- * (triage-rules.ts), then critical bugs are alerted in the dev channel.
+ * Triage of new feedbacks, in batches: their natures (bug, feature request,
+ * usage question, opinion, which add up), a churn risk, and for bugs the
+ * affected module and feature, blocking or not. The critical decision is taken in code
+ * (triage-rules.ts). Bugs triaged 5 minutes ago are then grouped into topics,
+ * and each critical bug topic is alerted once in the dev channel.
  *
  * Runs right after a webhook or a simulation, and every minute from the
  * Issues page (catch-up if a run failed).
@@ -30,8 +33,12 @@ export interface TriageStats {
   bugs: number;
   critical: number;
   featureRequests: number;
+  usageQuestions: number;
+  opinions: number;
+  churnRisks: number;
   usage: TriageUsage;
   alerts: AlertStats;
+  bugTopics?: GroupingStats;
   error?: string;
 }
 
@@ -46,7 +53,7 @@ export function triagePending(): Promise<TriageStats> {
 }
 
 async function runTriage(): Promise<TriageStats> {
-  const resolved = resolveModel();
+  const resolved = resolveTriageModel();
   const [{ modules }, ruleSet] = await Promise.all([getModules(), getRuleSet("triage")]);
   const settings = ruleSet.settings!;
   const instructions = instructionsBlock(ruleSet.instructions);
@@ -58,6 +65,9 @@ async function runTriage(): Promise<TriageStats> {
     bugs: 0,
     critical: 0,
     featureRequests: 0,
+    usageQuestions: 0,
+    opinions: 0,
+    churnRisks: 0,
     usage: { inputTokens: 0, outputTokens: 0 },
     alerts: { sent: 0, grouped: 0, failed: 0, skipped: 0 },
   };
@@ -91,6 +101,9 @@ async function runTriage(): Promise<TriageStats> {
         if (decision.isBug) stats.bugs++;
         if (decision.isCritical) stats.critical++;
         if (decision.isFeatureRequest) stats.featureRequests++;
+        if (decision.isUsageQuestion) stats.usageQuestions++;
+        if (decision.isOpinion) stats.opinions++;
+        if (decision.churnRisk) stats.churnRisks++;
       }
       // The model skipped some feedbacks: stop here, the next run retries them.
       if (results.length < pending.length) break;
@@ -100,6 +113,12 @@ async function runTriage(): Promise<TriageStats> {
     stats.error = "Le tri a échoué ; nouvel essai à la prochaine minute.";
   }
 
+  // Bugs triaged 5 minutes ago or more: grouped into topics, then one alert per critical topic.
+  try {
+    stats.bugTopics = await groupPendingBugs();
+  } catch (error) {
+    console.error("[topics bug]", error);
+  }
   try {
     stats.alerts = await notifyCriticalBugs(modules, settings);
   } catch (error) {
@@ -108,7 +127,7 @@ async function runTriage(): Promise<TriageStats> {
 
   if (stats.triaged > 0) {
     console.log(
-      `[triage] ${stats.triaged} triés (${stats.mode}${stats.model ? ` ${stats.model}` : ""}) · ${stats.bugs} bugs dont ${stats.critical} critiques · ${stats.featureRequests} demandes · tokens ${stats.usage.inputTokens}+${stats.usage.outputTokens} · alertes ${stats.alerts.sent} envoyées, ${stats.alerts.grouped} regroupées`,
+      `[triage] ${stats.triaged} triés (${stats.mode}${stats.model ? ` ${stats.model}` : ""}) · ${stats.bugs} bugs dont ${stats.critical} critiques · ${stats.featureRequests} demandes · ${stats.usageQuestions} questions · ${stats.opinions} avis · ${stats.churnRisks} risques de churn · tokens ${stats.usage.inputTokens}+${stats.usage.outputTokens} · alertes ${stats.alerts.sent} envoyées, ${stats.alerts.grouped} regroupées`,
     );
   }
   return stats;

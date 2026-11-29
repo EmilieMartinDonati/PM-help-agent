@@ -108,6 +108,13 @@ export type Database = {
           triaged_at: string | null;
           is_bug: boolean;
           is_feature_request: boolean;
+          is_usage_question: boolean;
+          is_opinion: boolean;
+          churn_risk: boolean;
+          churn_signal: string | null;
+          bug_grouped_at: string | null;
+          usage_grouped_at: string | null;
+          opinion_grouped_at: string | null;
           module_id: string | null;
           feature_id: string | null;
           is_blocking: boolean | null;
@@ -135,6 +142,13 @@ export type Database = {
           triaged_at?: string | null;
           is_bug?: boolean;
           is_feature_request?: boolean;
+          is_usage_question?: boolean;
+          is_opinion?: boolean;
+          churn_risk?: boolean;
+          churn_signal?: string | null;
+          bug_grouped_at?: string | null;
+          usage_grouped_at?: string | null;
+          opinion_grouped_at?: string | null;
           module_id?: string | null;
           feature_id?: string | null;
           is_blocking?: boolean | null;
@@ -162,6 +176,13 @@ export type Database = {
           triaged_at?: string | null;
           is_bug?: boolean;
           is_feature_request?: boolean;
+          is_usage_question?: boolean;
+          is_opinion?: boolean;
+          churn_risk?: boolean;
+          churn_signal?: string | null;
+          bug_grouped_at?: string | null;
+          usage_grouped_at?: string | null;
+          opinion_grouped_at?: string | null;
           module_id?: string | null;
           feature_id?: string | null;
           is_blocking?: boolean | null;
@@ -259,15 +280,62 @@ export type Database = {
         };
         Relationships: [];
       };
-      evolutions: {
+      topics: {
         Row: {
           id: string;
+          nature: "bug" | "request" | "usage" | "opinion";
           title: string;
           problem: string;
           summary: string;
-          kind: Database["public"]["Enums"]["evolution_kind"];
           module_id: string | null;
           feature_id: string | null;
+          grouping_confidence: "high" | "medium" | "low" | null;
+          grouping_differences: string | null;
+          last_run_id: string | null;
+          alerted_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          nature: "bug" | "request" | "usage" | "opinion";
+          title: string;
+          problem?: string;
+          summary?: string;
+          module_id?: string | null;
+          feature_id?: string | null;
+          grouping_confidence?: "high" | "medium" | "low" | null;
+          grouping_differences?: string | null;
+          last_run_id?: string | null;
+          alerted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          nature?: "bug" | "request" | "usage" | "opinion";
+          title?: string;
+          problem?: string;
+          summary?: string;
+          module_id?: string | null;
+          feature_id?: string | null;
+          grouping_confidence?: "high" | "medium" | "low" | null;
+          grouping_differences?: string | null;
+          last_run_id?: string | null;
+          alerted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "topics_module_id_fkey"; columns: ["module_id"]; isOneToOne: false; referencedRelation: "modules"; referencedColumns: ["id"] },
+          { foreignKeyName: "topics_feature_id_fkey"; columns: ["feature_id"]; isOneToOne: false; referencedRelation: "features"; referencedColumns: ["id"] },
+          { foreignKeyName: "topics_last_run_id_fkey"; columns: ["last_run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
+        ];
+      };
+      evolutions: {
+        Row: {
+          id: string;
+          kind: Database["public"]["Enums"]["evolution_kind"];
           status: Database["public"]["Enums"]["evolution_status"];
           rice_reach: number | null;
           rice_impact: number;
@@ -281,22 +349,20 @@ export type Database = {
           strategic_fit: "aligned" | "neutral" | "off" | null;
           strategic_fit_reason: string | null;
           strategy_version: string | null;
+          stories_status: "pending" | "running" | "ready" | "failed" | null;
+          stories_error: string | null;
+          stories_updated_at: string | null;
           rice_signals: Json | null;
-          grouping_confidence: "high" | "medium" | "low" | null;
-          grouping_differences: string | null;
           ai_rice_signals: Json | null;
           ai_effort_size: "XS" | "S" | "M" | "L" | "XL" | null;
           po_overrides: Json;
           po_to_review: string[];
+          estimated_at: string | null;
+          estimated_requests: number | null;
         };
         Insert: {
           id?: string;
-          title: string;
-          problem?: string;
-          summary?: string;
           kind: Database["public"]["Enums"]["evolution_kind"];
-          module_id?: string | null;
-          feature_id?: string | null;
           status?: Database["public"]["Enums"]["evolution_status"];
           rice_reach?: number | null;
           rice_impact?: number;
@@ -310,22 +376,20 @@ export type Database = {
           strategic_fit?: "aligned" | "neutral" | "off" | null;
           strategic_fit_reason?: string | null;
           strategy_version?: string | null;
+          stories_status?: "pending" | "running" | "ready" | "failed" | null;
+          stories_error?: string | null;
+          stories_updated_at?: string | null;
           rice_signals?: Json | null;
-          grouping_confidence?: "high" | "medium" | "low" | null;
-          grouping_differences?: string | null;
           ai_rice_signals?: Json | null;
           ai_effort_size?: "XS" | "S" | "M" | "L" | "XL" | null;
           po_overrides?: Json;
           po_to_review?: string[];
+          estimated_at?: string | null;
+          estimated_requests?: number | null;
         };
         Update: {
           id?: string;
-          title?: string;
-          problem?: string;
-          summary?: string;
           kind?: Database["public"]["Enums"]["evolution_kind"];
-          module_id?: string | null;
-          feature_id?: string | null;
           status?: Database["public"]["Enums"]["evolution_status"];
           rice_reach?: number | null;
           rice_impact?: number;
@@ -339,52 +403,57 @@ export type Database = {
           strategic_fit?: "aligned" | "neutral" | "off" | null;
           strategic_fit_reason?: string | null;
           strategy_version?: string | null;
+          stories_status?: "pending" | "running" | "ready" | "failed" | null;
+          stories_error?: string | null;
+          stories_updated_at?: string | null;
           rice_signals?: Json | null;
-          grouping_confidence?: "high" | "medium" | "low" | null;
-          grouping_differences?: string | null;
           ai_rice_signals?: Json | null;
           ai_effort_size?: "XS" | "S" | "M" | "L" | "XL" | null;
           po_overrides?: Json;
           po_to_review?: string[];
+          estimated_at?: string | null;
+          estimated_requests?: number | null;
         };
         Relationships: [
-          { foreignKeyName: "evolutions_module_id_fkey"; columns: ["module_id"]; isOneToOne: false; referencedRelation: "modules"; referencedColumns: ["id"] },
-          { foreignKeyName: "evolutions_feature_id_fkey"; columns: ["feature_id"]; isOneToOne: false; referencedRelation: "features"; referencedColumns: ["id"] },
+          { foreignKeyName: "evolutions_topic_fkey"; columns: ["id"]; isOneToOne: true; referencedRelation: "topics"; referencedColumns: ["id"] },
           { foreignKeyName: "evolutions_last_run_id_fkey"; columns: ["last_run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
         ];
       };
-      evolution_feedbacks: {
+      topic_feedbacks: {
         Row: {
-          evolution_id: string;
+          topic_id: string;
           feedback_id: string;
           quote: string;
           clarity: "explicit" | "partial" | "solution_only" | null;
           signals: Json | null;
           run_id: string | null;
+          tone: "positive" | "negative" | "mixed" | null;
           created_at: string;
         };
         Insert: {
-          evolution_id: string;
+          topic_id: string;
           feedback_id: string;
           quote?: string;
           clarity?: "explicit" | "partial" | "solution_only" | null;
           signals?: Json | null;
           run_id?: string | null;
+          tone?: "positive" | "negative" | "mixed" | null;
           created_at?: string;
         };
         Update: {
-          evolution_id?: string;
+          topic_id?: string;
           feedback_id?: string;
           quote?: string;
           clarity?: "explicit" | "partial" | "solution_only" | null;
           signals?: Json | null;
           run_id?: string | null;
+          tone?: "positive" | "negative" | "mixed" | null;
           created_at?: string;
         };
         Relationships: [
-          { foreignKeyName: "evolution_feedbacks_evolution_id_fkey"; columns: ["evolution_id"]; isOneToOne: false; referencedRelation: "evolutions"; referencedColumns: ["id"] },
-          { foreignKeyName: "evolution_feedbacks_feedback_id_fkey"; columns: ["feedback_id"]; isOneToOne: false; referencedRelation: "feedbacks"; referencedColumns: ["id"] },
-          { foreignKeyName: "evolution_feedbacks_run_id_fkey"; columns: ["run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
+          { foreignKeyName: "topic_feedbacks_topic_id_fkey"; columns: ["topic_id"]; isOneToOne: false; referencedRelation: "topics"; referencedColumns: ["id"] },
+          { foreignKeyName: "topic_feedbacks_feedback_id_fkey"; columns: ["feedback_id"]; isOneToOne: false; referencedRelation: "feedbacks"; referencedColumns: ["id"] },
+          { foreignKeyName: "topic_feedbacks_run_id_fkey"; columns: ["run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
         ];
       };
       agent_settings: {
@@ -495,66 +564,6 @@ export type Database = {
         };
         Relationships: [];
       };
-      story_briefs: {
-        Row: {
-          evolution_id: string;
-          status: "pending" | "running" | "ready" | "failed";
-          personas: Json;
-          business_need: string;
-          pain: string;
-          value: string;
-          strategy_link: string;
-          proposed_solutions: string[];
-          to_dig: boolean;
-          questions: string[];
-          po_edited: boolean;
-          model: string | null;
-          error: string | null;
-          input_tokens: number;
-          output_tokens: number;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          evolution_id: string;
-          status?: "pending" | "running" | "ready" | "failed";
-          personas?: Json;
-          business_need?: string;
-          pain?: string;
-          value?: string;
-          strategy_link?: string;
-          proposed_solutions?: string[];
-          to_dig?: boolean;
-          questions?: string[];
-          po_edited?: boolean;
-          model?: string | null;
-          error?: string | null;
-          input_tokens?: number;
-          output_tokens?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          evolution_id?: string;
-          status?: "pending" | "running" | "ready" | "failed";
-          personas?: Json;
-          business_need?: string;
-          pain?: string;
-          value?: string;
-          strategy_link?: string;
-          proposed_solutions?: string[];
-          to_dig?: boolean;
-          questions?: string[];
-          po_edited?: boolean;
-          model?: string | null;
-          error?: string | null;
-          input_tokens?: number;
-          output_tokens?: number;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
       user_stories: {
         Row: {
           id: string;
@@ -564,13 +573,6 @@ export type Database = {
           body: string;
           status: "draft" | "validated" | "synced";
           po_edited: boolean;
-          need: string;
-          benefit: string;
-          development: string;
-          acceptance_criteria: Json;
-          complexity: string | null;
-          out_of_scope: string[];
-          open_questions: string[];
           hypothesis: boolean;
           position: number;
           model: string | null;
@@ -585,13 +587,6 @@ export type Database = {
           body?: string;
           status?: "draft" | "validated" | "synced";
           po_edited?: boolean;
-          need: string;
-          benefit: string;
-          development: string;
-          acceptance_criteria?: Json;
-          complexity?: string | null;
-          out_of_scope?: string[];
-          open_questions?: string[];
           hypothesis?: boolean;
           position?: number;
           model?: string | null;
@@ -606,54 +601,11 @@ export type Database = {
           body?: string;
           status?: "draft" | "validated" | "synced";
           po_edited?: boolean;
-          need?: string;
-          benefit?: string;
-          development?: string;
-          acceptance_criteria?: Json;
-          complexity?: string | null;
-          out_of_scope?: string[];
-          open_questions?: string[];
           hypothesis?: boolean;
           position?: number;
           model?: string | null;
           created_at?: string;
           updated_at?: string;
-        };
-        Relationships: [];
-      };
-      eval_runs: {
-        Row: {
-          id: string;
-          kind: "rice";
-          status: "running" | "succeeded" | "failed";
-          model: string | null;
-          runs: number;
-          result: Json | null;
-          error: string | null;
-          created_at: string;
-          finished_at: string | null;
-        };
-        Insert: {
-          id?: string;
-          kind?: "rice";
-          status?: "running" | "succeeded" | "failed";
-          model?: string | null;
-          runs?: number;
-          result?: Json | null;
-          error?: string | null;
-          created_at?: string;
-          finished_at?: string | null;
-        };
-        Update: {
-          id?: string;
-          kind?: "rice";
-          status?: "running" | "succeeded" | "failed";
-          model?: string | null;
-          runs?: number;
-          result?: Json | null;
-          error?: string | null;
-          created_at?: string;
-          finished_at?: string | null;
         };
         Relationships: [];
       };
@@ -744,9 +696,10 @@ export type Database = {
           { foreignKeyName: "rice_corrections_run_id_fkey"; columns: ["run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
         ];
       };
-      analysis_evals: {
+      agent_evals: {
         Row: {
           id: string;
+          agent: "triage" | "analysis";
           status: "running" | "succeeded" | "failed";
           error: string | null;
           version_key: string;
@@ -765,6 +718,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
+          agent?: "triage" | "analysis";
           status?: "running" | "succeeded" | "failed";
           error?: string | null;
           version_key: string;
@@ -783,6 +737,7 @@ export type Database = {
         };
         Update: {
           id?: string;
+          agent?: "triage" | "analysis";
           status?: "running" | "succeeded" | "failed";
           error?: string | null;
           version_key?: string;
@@ -800,13 +755,13 @@ export type Database = {
           finished_at?: string | null;
         };
         Relationships: [
-          { foreignKeyName: "analysis_evals_replay_of_fkey"; columns: ["replay_of"]; isOneToOne: false; referencedRelation: "analysis_evals"; referencedColumns: ["id"] },
+          { foreignKeyName: "agent_evals_replay_of_fkey"; columns: ["replay_of"]; isOneToOne: false; referencedRelation: "agent_evals"; referencedColumns: ["id"] },
         ];
       };
       llm_calls: {
         Row: {
           id: string;
-          usage: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage: "triage" | "analysis" | "grouping" | "rice" | "effort" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_grouping" | "eval_rice" | "eval_effort";
           model: string;
           started_at: string;
           finished_at: string;
@@ -821,7 +776,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          usage: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage: "triage" | "analysis" | "grouping" | "rice" | "effort" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_grouping" | "eval_rice" | "eval_effort";
           model: string;
           started_at: string;
           finished_at: string;
@@ -836,7 +791,7 @@ export type Database = {
         };
         Update: {
           id?: string;
-          usage?: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage?: "triage" | "analysis" | "grouping" | "rice" | "effort" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_grouping" | "eval_rice" | "eval_effort";
           model?: string;
           started_at?: string;
           finished_at?: string;
@@ -916,6 +871,9 @@ export type Database = {
           rating: number | null;
           expected_bug: Json | null;
           expected_requests: string[];
+          expected_usage: boolean;
+          expected_opinion: boolean;
+          expected_churn: boolean;
           position: number;
           updated_at: string;
         };
@@ -929,6 +887,9 @@ export type Database = {
           rating?: number | null;
           expected_bug?: Json | null;
           expected_requests?: string[];
+          expected_usage?: boolean;
+          expected_opinion?: boolean;
+          expected_churn?: boolean;
           position?: number;
           updated_at?: string;
         };
@@ -942,6 +903,9 @@ export type Database = {
           rating?: number | null;
           expected_bug?: Json | null;
           expected_requests?: string[];
+          expected_usage?: boolean;
+          expected_opinion?: boolean;
+          expected_churn?: boolean;
           position?: number;
           updated_at?: string;
         };

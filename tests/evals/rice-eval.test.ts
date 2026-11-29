@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { defaultGoldenDataset } from "@/app/agent/_lib/golden";
+import { defaultGoldenDataset } from "@/app/quality/_lib/golden/golden";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
-import { evaluateRice, summarize } from "@/app/agent/_lib/rice-eval";
+import { evaluateRice, summarize } from "@/app/quality/_lib/analysis/rice-eval";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 
 describe("RICE evaluation", () => {

@@ -4,20 +4,11 @@ import { getFormula } from "@/app/agent/_lib/store";
 import { getModules } from "@/app/configuration/_lib/repository";
 import { getStrategy } from "@/app/configuration/_lib/strategy-store";
 import { countPendingRequests } from "@/app/issues/_lib/store";
+import { nextCronRun } from "@/lib/cron-schedule";
 import { isLlmConfigured } from "@/lib/llm";
 import EvolutionsWorkspace from "./_components/EvolutionsWorkspace";
 import { enrichEvolutions } from "./_lib/enrich";
 import { getLatestRun, listEvolutions } from "./_lib/store";
-
-/** The two daily crons of vercel.json, in UTC. */
-const CRON_HOURS_UTC = [6, 13];
-
-function nextCronRun(now = new Date()): string {
-  const candidates = [0, 1].flatMap((dayOffset) =>
-    CRON_HOURS_UTC.map((hour) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + dayOffset, hour)),
-  );
-  return new Date(candidates.find((t) => t > now.getTime())!).toISOString();
-}
 
 export default function EvolutionsPage() {
   return (
@@ -29,10 +20,10 @@ export default function EvolutionsPage() {
 
 async function EvolutionsData() {
   await connection();
-  const [evolutions, pending, lastRun, { modules }, formula, strategy] = await Promise.all([
+  const [evolutions, pending, lastEstimate, { modules }, formula, strategy] = await Promise.all([
     listEvolutions(),
     countPendingRequests(),
-    getLatestRun(),
+    getLatestRun(["estimate", "po_regroup"]),
     getModules(),
     getFormula(),
     getStrategy(),
@@ -46,7 +37,7 @@ async function EvolutionsData() {
       formula={formula}
       now={requestTime()}
       pending={pending}
-      lastRun={lastRun}
+      lastEstimate={lastEstimate}
       nextRunAt={nextCronRun()}
       modules={modules.map((m) => ({ id: m.id, name: m.name }))}
       names={names}

@@ -16,13 +16,16 @@ const UNIT: Record<LlmUsageKind, string> = {
   analysis: "par feedback analysé",
   grouping: "par feedback regroupé",
   rice: "par évolution estimée",
+  effort: "par évolution estimée",
   alignment: "par évolution évaluée",
   user_stories: "par story",
   user_stories_review: "par story relue",
   configuration: "par message",
   eval_triage: "par feedback rejoué",
   eval_analysis: "par feedback rejoué",
-  eval_rice: "par feedback rejoué",
+  eval_grouping: "par feedback regroupé",
+  eval_rice: "par besoin estimé",
+  eval_effort: "par besoin estimé",
 };
 
 const int = new Intl.NumberFormat("fr-FR");

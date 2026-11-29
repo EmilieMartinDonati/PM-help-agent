@@ -9,6 +9,8 @@ import type { EmailSyncResult } from "../_lib/gmail";
 import { CATEGORY_LABELS, FEEDBACK_CATEGORIES, inCategory, type Feedback, type FeedbackCategory, type FeedbackSource } from "../_lib/types";
 import FeedbackCard from "./FeedbackCard";
 import { formatTime, SOURCE_META } from "./source-meta";
+import PageTitle from "@/app/components/PageTitle";
+import EmptyState from "@/app/components/EmptyState";
 
 /** How often the page fetches new emails and refreshes the list. */
 const POLL_INTERVAL_MS = 60_000;
@@ -194,11 +196,10 @@ export default function IssuesInbox({
 
   return (
     <div className="flex flex-1 flex-col gap-4 bg-zinc-50 px-6 pb-10 dark:bg-black">
-      <div className="sticky top-14 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-black/90">
-        <div>
-          <h1 className="text-xl font-semibold">Issues</h1>
-          <p className="text-sm text-zinc-500">Feedbacks clients reçus par email, Trustpilot et Gorgias.</p>
-        </div>
+      <div className="sticky top-14 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-black/90">
+        <PageTitle icon="feedbacks" tone="sky">
+          Boîte de réception
+        </PageTitle>
         <DevOnly>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -304,7 +305,14 @@ export default function IssuesInbox({
 
       <div role="tablist" aria-label="Type de feedback" className="flex flex-wrap items-center gap-1">
         {FEEDBACK_CATEGORIES.map((value) => {
-          const count = { requests: counts.requests, bugs: counts.nonCriticalBugs, critical: counts.critical, other: counts.other }[value];
+          const count = {
+            requests: counts.requests,
+            bugs: counts.nonCriticalBugs,
+            critical: counts.critical,
+            usage: counts.usage,
+            opinions: counts.opinions,
+            other: counts.other,
+          }[value];
           return (
             <button
               key={value}
@@ -347,23 +355,26 @@ export default function IssuesInbox({
       </div>
 
       {visible.length === 0 && !hasMore && counts.total > 0 ? (
-        <div className="rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {pending ? (
-            <>
-              Aucune demande en attente : elles sont toutes regroupées en évolutions.{" "}
-              <button type="button" onClick={() => setPendingOnly(false)} className="font-medium text-zinc-700 underline underline-offset-2 dark:text-zinc-300">
-                Voir toutes les demandes
-              </button>
-            </>
-          ) : (
-            EMPTY[category]
-          )}
-        </div>
+        pending ? (
+          <EmptyState
+            icon="feedbacks"
+            title="Aucune demande en attente"
+            description="Elles sont toutes regroupées en évolutions."
+            action={{ label: "Voir toutes les demandes", onClick: () => setPendingOnly(false) }}
+          />
+        ) : (
+          <EmptyState icon="feedbacks" title={EMPTY[category].title} description={EMPTY[category].description} />
+        )
       ) : visible.length === 0 && !hasMore ? (
-        <div className="rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          Aucun feedback pour l&apos;instant. Envoyez un email à <strong>{feedbackAddress}</strong> ou simulez un avis
-          Trustpilot ou un ticket Gorgias.
-        </div>
+        <EmptyState
+          icon="feedbacks"
+          title="Aucun feedback pour l'instant"
+          description={
+            <>
+              Envoyez un email à <strong className="font-medium text-zinc-700 dark:text-zinc-300">{feedbackAddress}</strong>, ou simulez un avis Trustpilot ou un ticket Gorgias.
+            </>
+          }
+        />
       ) : (
         <ul className="flex flex-col gap-3">
           {visible.map((feedback) => (
@@ -402,9 +413,11 @@ function ChannelCard({ source, count, children }: { source: FeedbackSource; coun
   );
 }
 
-const EMPTY: Record<FeedbackCategory, string> = {
-  requests: "Aucune demande de fonctionnalité pour l'instant.",
-  bugs: "Aucun bug signalé.",
-  critical: "Aucun bug critique : rien n'a été envoyé dans #dev.",
-  other: "Rien d'autre : chaque feedback est une demande ou un bug.",
+const EMPTY: Record<FeedbackCategory, { title: string; description?: string }> = {
+  requests: { title: "Aucune demande pour l'instant", description: "Les demandes de fonctionnalités des clients apparaîtront ici." },
+  bugs: { title: "Aucun bug signalé" },
+  critical: { title: "Aucun bug critique", description: "Rien n'a été envoyé dans #dev." },
+  usage: { title: "Aucune question d'utilisation" },
+  opinions: { title: "Aucun avis sur le produit" },
+  other: { title: "Rien d'autre", description: "Chaque feedback a au moins une nature." },
 };

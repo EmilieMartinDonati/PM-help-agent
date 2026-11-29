@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notches, rescoreResult, RICE_SCORING, valueError, type NeedResult, type VersionEvalResult } from "@/app/agent/_lib/version-eval-shared";
+import { notches, rescoreResult, RICE_SCORING, valueError, type NeedResult, type VersionEvalResult } from "@/app/quality/_lib/analysis/version-eval-shared";
 
 const need = (key: string, golden: NeedResult["golden"], found: Partial<NeedResult["runs"][number]> | null): NeedResult => ({
   key,

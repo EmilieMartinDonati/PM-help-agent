@@ -56,8 +56,14 @@ function emptyGeneration(e: ApiErrorLike): boolean {
   return e.statusCode === 400 && typeof e.responseBody === "string" && e.responseBody.includes("json_validate_failed") && /"failed_generation"\s*:\s*""/.test(e.responseBody);
 }
 
+/** OpenAI's 429 when the credit is spent: waiting changes nothing, it must fail at once. */
+export function isQuotaExhausted(error: unknown): boolean {
+  return apiErrors(error).some((e) => e.statusCode === 429 && typeof e.responseBody === "string" && e.responseBody.includes("insufficient_quota"));
+}
+
 /** A rate limit (or its empty-generation form): how long to wait before retrying. null = not a rate limit. */
 export function rateLimitWaitMs(error: unknown): number | null {
+  if (isQuotaExhausted(error)) return null;
   const limited = apiErrors(error).find((e) => e.statusCode === 429 || emptyGeneration(e));
   if (!limited) return null;
   const headers = limited.responseHeaders ?? {};
@@ -82,6 +88,7 @@ export function isInvalidGeneration(error: unknown): boolean {
 
 /** A server error or a dropped connection, worth one retry after a short pause (not a rate limit). */
 export function isTransient(error: unknown): boolean {
+  if (isQuotaExhausted(error)) return false;
   return apiErrors(error).some((e) => e.statusCode === undefined ? false : e.statusCode >= 500) || (error as ApiErrorLike | null)?.isRetryable === true;
 }
 

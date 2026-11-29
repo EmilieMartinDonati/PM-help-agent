@@ -3,24 +3,25 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { DevModeToggle, useDevMode } from "./dev-mode";
+import { DevModeToggle } from "./dev-mode";
+import { Icon, type PageIcon } from "./icons";
 
 /** Pages that have test tools. */
 const DEV_MODE_PAGES = ["/configuration", "/issues", "/agent", "/quality"];
 
-const NAV_ITEMS = [
-  { label: "Mon App", href: "/configuration" },
-  { label: "Feedbacks", href: "/issues" },
-  { label: "Évolutions", href: "/evolutions" },
-  { label: "User stories", href: "/user-stories" },
-  { label: "Agent", href: "/agent" },
-  { label: "Coûts", href: "/costs" },
-  { label: "Qualité", href: "/quality", dev: true },
-] as const;
+const NAV_ITEMS: { label: string; href: string; icon: PageIcon }[] = [
+  { label: "Mon App", href: "/configuration", icon: "app" },
+  { label: "Boîte de réception", href: "/issues", icon: "feedbacks" },
+  { label: "Sujets", href: "/topics", icon: "topics" },
+  { label: "Évolutions", href: "/evolutions", icon: "evolutions" },
+  { label: "User stories", href: "/user-stories", icon: "stories" },
+  { label: "Paramétrage", href: "/agent", icon: "settings" },
+  { label: "Coûts", href: "/costs", icon: "costs" },
+  { label: "Qualité", href: "/quality", icon: "quality" },
+];
 
 export default function Header() {
   const pathname = usePathname();
-  const [devMode] = useDevMode();
   const [isConnected, setIsConnected] = useState(false);
 
   return (
@@ -36,8 +37,8 @@ export default function Header() {
             ←
           </Link>
         )}
-        <ul className="flex h-14 items-center gap-6">
-          {NAV_ITEMS.filter((item) => !("dev" in item) || devMode || pathname.startsWith(item.href)).map(({ label, href }) => {
+        <ul className="flex h-14 items-center gap-10">
+          {NAV_ITEMS.map(({ label, href, icon }) => {
             const isActive =
               pathname === href || pathname.startsWith(`${href}/`);
             return (
@@ -45,13 +46,14 @@ export default function Header() {
                 <Link
                   href={href}
                   aria-current={isActive ? "page" : undefined}
-                  className={`flex h-full items-center border-b-2 text-sm font-medium transition-colors ${
+                  className={`flex h-full items-center gap-2 border-b-2 text-sm font-medium transition-colors ${
                     isActive
                       ? "border-foreground text-foreground"
                       : "border-transparent text-zinc-500 hover:text-foreground"
                   }`}
                 >
-                  {label}
+                  <Icon name={icon} className="h-4 w-4 shrink-0" strokeWidth={2} />
+                  <span className="leading-none">{label}</span>
                 </Link>
               </li>
             );

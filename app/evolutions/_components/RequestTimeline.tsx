@@ -23,7 +23,7 @@ const startOfDay = (t: number) => {
 };
 
 /** `now` comes from the server, so server and browser draw the same days. */
-export default function RequestTimeline({ dates, now }: { dates: string[]; now: number }) {
+export default function RequestTimeline({ dates, now, label = "Demandes par jour" }: { dates: string[]; now: number; label?: string }) {
   const gradient = useId();
   const [hover, setHover] = useState<number | null>(null);
   const { days, max, recent, previous, lastAgo } = useMemo(() => {
@@ -66,7 +66,7 @@ export default function RequestTimeline({ dates, now }: { dates: string[]; now: 
     <section aria-labelledby="timeline-title" className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         <h2 id="timeline-title" className="font-semibold">
-          Demandes par jour
+          {label}
         </h2>
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span>
         <span className="text-sm text-zinc-500">
@@ -75,7 +75,7 @@ export default function RequestTimeline({ dates, now }: { dates: string[]; now: 
       </div>
 
       <div className="relative" onMouseLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full text-indigo-500 dark:text-indigo-400" role="img" aria-label={`Demandes par jour sur ${DAYS} jours, dont ${recent} sur les 3 derniers jours`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full text-indigo-500 dark:text-indigo-400" role="img" aria-label={`${label} sur ${DAYS} jours, dont ${recent} sur les 3 derniers jours`}>
           <defs>
             <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
               <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />

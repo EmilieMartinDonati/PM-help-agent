@@ -19,6 +19,8 @@ const source = (daysAgo: number, channel: EvolutionSource["source"] = "email", r
   sourceUrl: null,
   clarity: null,
   signals: null,
+  linkedAt: null,
+  churnRisk: false,
 });
 
 describe("RICE", () => {

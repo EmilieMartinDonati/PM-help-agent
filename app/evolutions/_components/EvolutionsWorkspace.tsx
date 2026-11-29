@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { runAnalysis } from "../actions";
-import type { AnalysisResult } from "../_lib/analysis";
+import { estimateAction } from "../actions";
+import { estimateState } from "../_lib/estimation";
+import type { RecomputeResult } from "../_lib/regroup";
 import { priorityScore, type FormulaConfig } from "../_lib/formula";
 import type { AnalysisRun, Evolution, EvolutionStatus } from "../_lib/types";
 import AnalysisBanner from "./AnalysisBanner";
@@ -12,15 +13,16 @@ import MatrixView from "./MatrixView";
 import MergeModal from "./regroup/MergeModal";
 import SplitModal from "./regroup/SplitModal";
 import Toolbar, { type Segment, type SortKey, type ViewMode } from "./Toolbar";
+import EmptyState from "@/app/components/EmptyState";
 
 interface EvolutionsWorkspaceProps {
   evolutions: Evolution[];
-  /** Saved priority formula (Agent → Analyse). */
+  /** Saved priority formula (Paramétrage → RICE). */
   formula: FormulaConfig;
   /** Request time, from the server (same days drawn on both sides). */
   now: number;
   pending: { count: number; oldestAt: string | null };
-  lastRun: AnalysisRun | null;
+  lastEstimate: AnalysisRun | null;
   nextRunAt: string;
   modules: { id: string; name: string }[];
   /** Module and feature names by id. */
@@ -30,10 +32,14 @@ interface EvolutionsWorkspaceProps {
 
 const SEGMENT_OF: Record<EvolutionStatus, Segment> = { to_review: "to_review", accepted: "accepted", rejected: "archived", shipped: "archived" };
 
-export default function EvolutionsWorkspace({ evolutions, formula, now, pending, lastRun, nextRunAt, modules, names, llmConfigured }: EvolutionsWorkspaceProps) {
+export default function EvolutionsWorkspace({ evolutions, formula, now, pending, lastEstimate, nextRunAt, modules, names, llmConfigured }: EvolutionsWorkspaceProps) {
   const optimistic = evolutions;
   const [running, startRun] = useTransition();
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [result, setResult] = useState<RecomputeResult | null>(null);
+  const toEstimate = useMemo(() => {
+    const states = optimistic.filter((e) => e.status === "to_review").map(estimateState);
+    return { notEstimated: states.filter((s) => !s.estimated).length, stale: states.filter((s) => s.stale).length };
+  }, [optimistic]);
 
   const [segment, setSegment] = useState<Segment>("to_review");
   const [sort, setSort] = useState<SortKey>("priority");
@@ -48,7 +54,8 @@ export default function EvolutionsWorkspace({ evolutions, formula, now, pending,
 
   const visible = useMemo(() => {
     const list = optimistic.filter((e) => SEGMENT_OF[e.status] === segment && (!moduleId || e.moduleId === moduleId));
-    const byScore = (a: Evolution, b: Evolution) => priorityScore(b, formula) - priorityScore(a, formula);
+    // Not estimated: no score yet, after the others.
+    const byScore = (a: Evolution, b: Evolution) => Number(!a.estimatedAt) - Number(!b.estimatedAt) || priorityScore(b, formula) - priorityScore(a, formula);
     return list.sort((a, b) => {
       if (sort === "requests") return b.stats.requests - a.stats.requests || byScore(a, b);
       if (sort === "recent") return (b.stats.lastRequestAt ?? "").localeCompare(a.stats.lastRequestAt ?? "") || byScore(a, b);
@@ -60,15 +67,13 @@ export default function EvolutionsWorkspace({ evolutions, formula, now, pending,
   const toBuild = visible.filter((e) => e.kind !== "already_exists");
   const alreadyExists = visible.filter((e) => e.kind === "already_exists");
 
-  const analyze = () =>
+  const estimate = () =>
     startRun(async () => {
       setResult(null);
-      const outcome = await runAnalysis().catch((): AnalysisResult => ({
-        status: "failed", error: "Impossible de joindre le serveur.", feedbacksProcessed: 0, evolutionsCreated: 0,
-        evolutionsUpdated: 0, inputTokens: 0, outputTokens: 0, runId: "", model: "",
-      }));
-      setResult(outcome);
+      setResult(await estimateAction().catch((): RecomputeResult => ({ status: "failed", error: "Impossible de joindre le serveur." })));
     });
+  // The matrix needs a RICE: only the estimated evolutions are placed.
+  const placed = visible.filter((e) => e.estimatedAt);
 
   // An evolution opens in a panel that slides up over the whole screen.
   const [openId, setOpenId] = useState<string | null>(null);
@@ -125,20 +130,25 @@ export default function EvolutionsWorkspace({ evolutions, formula, now, pending,
     };
   }, [openId, close]);
 
-  const emptyText =
+  const empty: { title: string; description?: string; action?: { label: string; href: string } } =
     optimistic.length === 0
       ? pending.count > 0
-        ? `Lancez l'analyse pour regrouper les ${pending.count} demandes reçues en évolutions.`
-        : "Les demandes reçues par email, Trustpilot et Gorgias apparaîtront ici une fois analysées."
+        ? {
+            title: "Aucune évolution pour l'instant",
+            description: `${pending.count} demande${pending.count > 1 ? "s" : ""} attend${pending.count > 1 ? "ent" : ""} d'être regroupée${pending.count > 1 ? "s" : ""} : deux fois par jour, ou avec « Regrouper » dans la vue Sujets.`,
+            action: { label: "Aller aux sujets", href: "/topics" },
+          }
+        : { title: "Aucune évolution pour l'instant", description: "Les demandes reçues par email, Trustpilot et Gorgias apparaîtront ici une fois regroupées." }
       : segment === "accepted"
-        ? "Aucune évolution acceptée pour l'instant."
+        ? { title: "Aucune évolution acceptée" }
         : segment === "archived"
-          ? "Rien dans les archives pour l'instant."
-          : "Aucune évolution à étudier.";
+          ? { title: "Rien dans les archives" }
+          : { title: "Aucune évolution à étudier" };
+  const emptyText = empty.title;
 
   return (
     <div className="flex flex-1 flex-col gap-4 bg-zinc-50 px-6 pb-10 pt-4 dark:bg-black">
-      <AnalysisBanner pending={pending} lastRun={lastRun} nextRunAt={nextRunAt} llmConfigured={llmConfigured} running={running} result={result} onRun={analyze} />
+      <AnalysisBanner toEstimate={toEstimate} pending={pending} lastEstimate={lastEstimate} nextRunAt={nextRunAt} llmConfigured={llmConfigured} running={running} result={result} onRun={estimate} />
 
       {
         <>
@@ -158,13 +168,18 @@ export default function EvolutionsWorkspace({ evolutions, formula, now, pending,
           {view === "matrix" ? (
             <div className="relative flex flex-col gap-2">
               <RegroupBar picking={picking} canRegroup={canRegroup} onStart={(mode) => setPicking({ mode, ids: [] })} onCancel={() => setPicking(null)} />
-              <MatrixView evolutions={visible} selectedId={null} onSelect={pick} picking={picking !== null} pickedIds={picking?.ids ?? []} />
+              <MatrixView evolutions={placed} selectedId={null} onSelect={pick} picking={picking !== null} pickedIds={picking?.ids ?? []} />
+              {visible.length > placed.length && (
+                <p className="text-sm text-zinc-500">
+                  {visible.length - placed.length} évolution{visible.length - placed.length > 1 ? "s" : ""} pas encore estimée{visible.length - placed.length > 1 ? "s" : ""} : hors de la matrice, visible{visible.length - placed.length > 1 ? "s" : ""} dans la liste.
+                </p>
+              )}
               {visible.length === 0 && (
                 <p className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-zinc-500">{emptyText}</p>
               )}
             </div>
           ) : visible.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">{emptyText}</p>
+            <EmptyState icon="evolutions" title={empty.title} description={empty.description} action={empty.action} />
           ) : (
             <>
               <ul className="flex flex-col gap-3">
@@ -224,21 +239,23 @@ export default function EvolutionsWorkspace({ evolutions, formula, now, pending,
   );
 }
 
-const TOOL = "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+/** The black band above the matrix, same in both states so it doesn't jump. */
+const BAR = "flex min-h-12 items-center justify-end gap-2 rounded-lg bg-[#241a35]/80 px-4 py-2 text-sm text-white dark:bg-violet-100 dark:text-zinc-900";
+const TOOL =
+  "inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-3 py-1 text-sm font-medium text-white transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40 dark:border-black/15 dark:bg-black/5 dark:text-zinc-900 dark:hover:bg-black/10";
 
 /** Top right of the matrix: Scinder / Fusionner; while picking, what to click and Annuler. */
 function RegroupBar({ picking, canRegroup, onStart, onCancel }: { picking: { mode: "split" | "merge"; ids: string[] } | null; canRegroup: boolean; onStart: (mode: "split" | "merge") => void; onCancel: () => void }) {
   if (picking) {
     const text =
       picking.mode === "split"
-        ? "Scinder : cliquez sur l'évolution à scinder."
+        ? "Cliquez sur l'évolution à scinder."
         : picking.ids.length === 0
-          ? "Fusionner : cliquez sur la première évolution (celle qui est gardée)."
-          : "Fusionner : cliquez sur la seconde évolution, qui sera fusionnée dans la première.";
+          ? "Cliquez sur la première évolution (celle qui est gardée)."
+          : "Cliquez sur la seconde évolution, qui sera fusionnée dans la première.";
     return (
-      <div role="status" className="flex items-center justify-end gap-3 rounded-lg bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">
+      <div role="status" className={BAR}>
         <span className="mr-auto font-medium">{text}</span>
-        <span className="hidden text-xs opacity-70 sm:inline">Échap pour annuler</span>
         <button type="button" onClick={onCancel} className="rounded-md bg-white/15 px-3 py-1 text-sm font-medium hover:bg-white/25 dark:bg-black/10 dark:hover:bg-black/20">
           Annuler
         </button>
@@ -247,8 +264,8 @@ function RegroupBar({ picking, canRegroup, onStart, onCancel }: { picking: { mod
   }
   const hint = canRegroup ? undefined : "Seulement sur les évolutions à étudier";
   return (
-    <div className="flex justify-end gap-2">
-      <button type="button" onClick={() => onStart("split")} disabled={!canRegroup} title={hint ?? "Séparer une évolution en deux"} className={`${TOOL} border-zinc-300 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-800`}>
+    <div className={BAR}>
+      <button type="button" onClick={() => onStart("split")} disabled={!canRegroup} title={hint ?? "Séparer une évolution en deux"} className={TOOL}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="6" cy="6" r="3" />
           <circle cx="6" cy="18" r="3" />
@@ -256,7 +273,7 @@ function RegroupBar({ picking, canRegroup, onStart, onCancel }: { picking: { mod
         </svg>
         Scinder
       </button>
-      <button type="button" onClick={() => onStart("merge")} disabled={!canRegroup} title={hint ?? "Réunir deux évolutions en une"} className={`${TOOL} border-zinc-300 bg-white hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:hover:bg-zinc-800`}>
+      <button type="button" onClick={() => onStart("merge")} disabled={!canRegroup} title={hint ?? "Réunir deux évolutions en une"} className={TOOL}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="18" cy="18" r="3" />
           <circle cx="6" cy="6" r="3" />

@@ -64,7 +64,7 @@ export async function saveTriageSettings(settings: TriageSettings): Promise<void
   if (error) throw new Error(error.message);
 }
 
-/* ---------- Priority formula (Agent → Analyse) ---------- */
+/* ---------- Priority formula (Paramétrage → RICE) ---------- */
 
 export async function getFormula(): Promise<FormulaConfig> {
   if (!isAdminConfigured()) return cleanFormula(memory().formula);

@@ -1,16 +1,16 @@
 import "server-only";
 import { getStrategy } from "@/app/configuration/_lib/strategy-store";
 import { strategyVersion } from "@/app/configuration/_lib/strategy";
-import { resolveModel, type ResolvedModel } from "@/lib/llm";
+import { resolveAlignmentModel, type ResolvedModel } from "@/lib/llm";
 import { ALIGNMENT_BATCH_SIZE, alignWithLlm } from "./alignment-llm";
 import { heuristicAlignment } from "./heuristic-alignment";
 import { listEvolutions, setStrategicFits } from "./store";
 import type { StrategicFit } from "./types";
 
 /*
- * Judges every evolution not yet judged against the current strategy text.
- * Runs at the end of each analysis, and right after the strategy is saved.
- * Archived evolutions are skipped (judged again if they come back).
+ * Judges the evolutions never judged yet against the strategy text, at the
+ * end of each "Estimer". The strategy is a one-shot setting: changing it does
+ * not judge the other evolutions again. Archived evolutions are skipped.
  */
 
 const MAX_BATCHES = 3;
@@ -22,20 +22,17 @@ export interface AlignmentResult {
   outputTokens: number;
 }
 
-export async function alignEvolutions(resolved: ResolvedModel | null = resolveModel()): Promise<AlignmentResult> {
+export async function alignEvolutions(resolved: ResolvedModel | null = resolveAlignmentModel()): Promise<AlignmentResult> {
   const result: AlignmentResult = { judged: 0, inputTokens: 0, outputTokens: 0 };
   const { strategy } = await getStrategy();
   const version = strategyVersion(strategy);
   const evolutions = (await listEvolutions()).filter((e) => e.status === "to_review" || e.status === "accepted");
 
-  if (!version) {
-    // No strategy: nothing to judge against, every fit goes back to "not judged".
-    const stale = evolutions.filter((e) => e.strategicFit !== null || e.strategyVersion !== null);
-    await setStrategicFits(stale.map((e) => ({ id: e.id, fit: null, reason: null })), null);
-    return { ...result, judged: stale.length };
-  }
+  // No strategy: nothing to judge against.
+  if (!version) return result;
 
-  const todo = evolutions.filter((e) => e.strategyVersion !== version);
+  // Never judged only (strategy_version is set by the first judgment).
+  const todo = evolutions.filter((e) => e.strategyVersion === null);
   for (let batch = 0; batch < MAX_BATCHES && todo.length > 0; batch++) {
     const items = todo.splice(0, ALIGNMENT_BATCH_SIZE).map((e) => ({ id: e.id, title: e.title, problem: e.problem, summary: e.summary }));
     let fits: { id: string; fit: StrategicFit; reason: string }[];

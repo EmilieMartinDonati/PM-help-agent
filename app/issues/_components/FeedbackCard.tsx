@@ -21,6 +21,12 @@ function TriageBadges({ feedback, catalog }: { feedback: Feedback; catalog: Reco
   if (feedback.isFeatureRequest) {
     badges.push({ label: "Demande", className: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300" });
   }
+  if (feedback.isUsageQuestion) {
+    badges.push({ label: "Question d'usage", className: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300" });
+  }
+  if (feedback.isOpinion) {
+    badges.push({ label: "Avis", className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" });
+  }
   if (badges.length === 0) {
     badges.push({ label: "Autre", className: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400" });
   }
@@ -29,6 +35,14 @@ function TriageBadges({ feedback, catalog }: { feedback: Feedback; catalog: Reco
     .join(" › ");
   return (
     <>
+      {feedback.churnRisk && (
+        <span
+          title={feedback.churnSignal ?? undefined}
+          className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
+        >
+          Risque de churn
+        </span>
+      )}
       {badges.map((b) => (
         <span key={b.label} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${b.className}`}>
           {b.label}
@@ -70,6 +84,11 @@ export default function FeedbackCard({ feedback, catalog }: { feedback: Feedback
           {feedback.alertGroupedWith && (
             <span className="ml-2 text-xs font-normal text-zinc-500">· regroupé avec une alerte déjà envoyée</span>
           )}
+        </p>
+      )}
+      {feedback.churnRisk && feedback.churnSignal && (
+        <p className="mb-1 text-sm text-red-700 dark:text-red-400">
+          <span className="font-medium">Risque de churn :</span> « {feedback.churnSignal} »
         </p>
       )}
       {feedback.subject && <h3 className="mb-1 font-semibold">{feedback.subject}</h3>}

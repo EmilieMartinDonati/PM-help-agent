@@ -99,9 +99,6 @@ export default function MatrixView({
         className="fill-zinc-700 text-[15px] font-semibold dark:fill-zinc-300"
       >
         {QUADRANT_META[key].label}
-        <tspan className="fill-zinc-500 text-[12px] font-normal" dx={8}>
-          {QUADRANT_META[key].hint}
-        </tspan>
       </text>
     </g>
   );

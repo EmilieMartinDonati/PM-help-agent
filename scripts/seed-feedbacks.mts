@@ -1,5 +1,5 @@
 /**
- * Loads the 68 demo feedbacks (Trustpilot reviews, Gorgias tickets, emails)
+ * Loads the 71 demo feedbacks (Trustpilot reviews, Gorgias tickets, emails)
  * into Supabase, through the same adapters as the real webhooks and Gmail.
  * Dates are spread over the last 50 days so frequencies and trends make sense.
  *
@@ -64,6 +64,10 @@ function triageColumns(feedback: NewFeedback, expected: ExpectedTriage) {
       featureId: feature?.id ?? null,
       isBlocking: expected.bug ? expected.bug.blocking : null,
       isFeatureRequest: expected.requests.length > 0,
+      isUsageQuestion: Boolean(expected.usage),
+      isOpinion: Boolean(expected.opinion),
+      churnRisk: Boolean(expected.churn),
+      churnSignal: expected.churn ?? null,
     },
     mockModules,
   );
@@ -72,6 +76,10 @@ function triageColumns(feedback: NewFeedback, expected: ExpectedTriage) {
     triaged_at: new Date(new Date(feedback.receivedAt).getTime() + 2 * 60_000).toISOString(),
     is_bug: decision.isBug,
     is_feature_request: decision.isFeatureRequest,
+    is_usage_question: decision.isUsageQuestion,
+    is_opinion: decision.isOpinion,
+    churn_risk: decision.churnRisk,
+    churn_signal: decision.churnSignal,
     bug_summary: decision.bugSummary,
     module_id: decision.moduleId,
     feature_id: decision.featureId,
@@ -118,12 +126,12 @@ const supabase = createClient<Database>(url, secretKey, { auth: { persistSession
 if (reset) {
   const seeded = await supabase.from("feedbacks").delete().like("external_id", "seed-%").select("id");
   if (seeded.error) throw seeded.error;
-  // Evolutions are built from feedbacks: start the analysis from scratch.
-  const evolutions = await supabase.from("evolutions").delete().not("id", "is", null).select("id");
+  // Topics (and their evolutions) are built from feedbacks: start the analysis from scratch.
+  const evolutions = await supabase.from("topics").delete().not("id", "is", null).select("id");
   if (evolutions.error) throw evolutions.error;
   const runs = await supabase.from("analysis_runs").delete().not("id", "is", null).select("id");
   if (runs.error) throw runs.error;
-  console.log(`Remis à zéro : ${seeded.data.length} feedbacks de seed, ${evolutions.data.length} évolutions, ${runs.data.length} analyses supprimés.`);
+  console.log(`Remis à zéro : ${seeded.data.length} feedbacks de seed, ${evolutions.data.length} sujets, ${runs.data.length} analyses supprimés.`);
 }
 
 const { data, error } = await supabase

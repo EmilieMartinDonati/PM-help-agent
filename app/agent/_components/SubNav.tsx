@@ -5,14 +5,14 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/agent/triage", label: "Tri" },
-  { href: "/agent/analysis", label: "Analyse" },
+  { href: "/agent/analysis", label: "RICE" },
   { href: "/agent/user-stories", label: "User stories" },
 ] as const;
 
 export default function SubNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Règles de l'agent" className="mt-4 flex gap-6">
+    <nav aria-label="Paramétrage des analyses" className="mt-4 flex gap-6">
       {TABS.map((tab) => {
         const active = pathname.startsWith(tab.href);
         return (

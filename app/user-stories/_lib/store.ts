@@ -4,8 +4,8 @@ import type { NewStory } from "./plan";
 import type { StoryStatus, UserStory, WritingJob, WritingStatus } from "./types";
 
 /*
- * User stories, and where the agent is for each evolution (story_briefs keeps
- * only the status). Supabase when configured, otherwise in memory (demo mode).
+ * User stories, and where the agent is for each evolution (the stories_*
+ * columns of evolutions). Supabase when configured, otherwise in memory (demo mode).
  */
 
 interface MemoryStore {
@@ -22,9 +22,9 @@ function memory(): MemoryStore {
 
 export async function listJobs(): Promise<WritingJob[]> {
   if (!isAdminConfigured()) return [...memory().jobs.values()];
-  const { data, error } = await createAdminClient().from("story_briefs").select("evolution_id, status, error, updated_at");
+  const { data, error } = await createAdminClient().from("evolutions").select("id, stories_status, stories_error, stories_updated_at").not("stories_status", "is", null);
   if (error) throw new Error(`Impossible de charger l'état des user stories : ${error.message}`);
-  return data.map((r) => ({ evolutionId: r.evolution_id, status: r.status, error: r.error, updatedAt: r.updated_at }));
+  return data.map((r) => ({ evolutionId: r.id, status: r.stories_status!, error: r.stories_error, updatedAt: r.stories_updated_at ?? new Date(0).toISOString() }));
 }
 
 export async function setJob(evolutionId: string, status: WritingStatus, error: string | null = null): Promise<void> {
@@ -32,7 +32,10 @@ export async function setJob(evolutionId: string, status: WritingStatus, error: 
     memory().jobs.set(evolutionId, { evolutionId, status, error, updatedAt: new Date().toISOString() });
     return;
   }
-  const { error: dbError } = await createAdminClient().from("story_briefs").upsert({ evolution_id: evolutionId, status, error });
+  const { error: dbError } = await createAdminClient()
+    .from("evolutions")
+    .update({ stories_status: status, stories_error: error, stories_updated_at: new Date().toISOString() })
+    .eq("id", evolutionId);
   if (dbError) throw new Error(dbError.message);
 }
 
@@ -85,9 +88,8 @@ export async function replaceStories(evolutionId: string, stories: NewStory[], m
   const { error: deleteError } = await client.from("user_stories").delete().eq("evolution_id", evolutionId);
   if (deleteError) throw new Error(deleteError.message);
   if (stories.length === 0) return;
-  // need/benefit/development are kept for the older schema; the body is what counts.
   const { error } = await client.from("user_stories").insert(
-    stories.map((s) => ({ evolution_id: evolutionId, persona_id: s.personaId, persona_name: s.personaName, body: s.body, hypothesis: s.hypothesis, position: s.position, model, need: "", benefit: "", development: "" })),
+    stories.map((s) => ({ evolution_id: evolutionId, persona_id: s.personaId, persona_name: s.personaName, body: s.body, hypothesis: s.hypothesis, position: s.position, model })),
   );
   if (error) throw new Error(error.message);
 }

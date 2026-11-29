@@ -2,9 +2,11 @@ import { z } from "zod";
 import type { Clarity, RequestSignals } from "./rice-signals";
 
 /*
- * The analysis makes two LLM calls per batch of feature requests:
- * 1. the grouping (which requests express the same need, and how sure the model is);
- * 2. the RICE signals of each group found by the first call.
+ * Three LLM calls for the feature requests:
+ * 1. the grouping (which requests express the same need, and how sure the
+ *    model is), shared with the other natures (app/topics/_lib/grouping-schema.ts);
+ * 2. the RICE signals of each group, at the estimation;
+ * 3. the effort size of each group, at the estimation, on its own model.
  * Required and nullable fields, no min/max: strict structured outputs accept
  * them. Ids, scales and the product owner's edits are enforced in code
  * (analysis-plan.ts). The LLM gives signals, not the impact or the confidence:
@@ -13,41 +15,24 @@ import type { Clarity, RequestSignals } from "./rice-signals";
 
 /* ---------- 1. Grouping ---------- */
 
-export const groupSchema = z.object({
-  existingEvolutionId: z
-    .string()
-    .nullable()
-    .describe("L'id d'une évolution existante qui exprime le même besoin, ou null pour en créer une nouvelle."),
-  title: z.string().describe("Titre court du besoin, en français (ex. « Export des rapports en Excel et PDF »)."),
-  problem: z.string().describe("Le problème des clients en une phrase, sans proposer de solution."),
-  summary: z.string().describe("Résumé synthétique de ce que les clients demandent, en une ou deux phrases."),
-  kind: z
-    .enum(["new_feature", "improvement", "already_exists"])
-    .describe("new_feature : rien de tel n'existe ; improvement : améliore une fonctionnalité du catalogue ; already_exists : le catalogue couvre déjà la demande."),
-  moduleId: z.string().nullable().describe("Id du module concerné, pris dans le catalogue, ou null."),
-  featureId: z.string().nullable().describe("Id de la fonctionnalité améliorée ou qui existe déjà, ou null."),
-  confidence: z
-    .enum(["high", "medium", "low"])
-    .describe("Confiance dans le regroupement : high, les demandes disent clairement la même chose ; medium, besoins voisins regroupés par jugement ; low, regroupement incertain, à vérifier par le PO."),
-  differences: z
-    .string()
-    .nullable()
-    .describe("Les différences entre les demandes regroupées (périmètre, format, public…), en une phrase ; null si elles disent la même chose ou s'il n'y en a qu'une."),
-  sources: z
-    .array(
-      z.object({
-        feedbackId: z.string().describe("Id du feedback, recopié exactement."),
-        quote: z.string().describe("L'extrait du feedback qui exprime ce besoin, mot pour mot, court."),
-      }),
-    )
-    .describe("Les feedbacks de ce lot qui expriment ce besoin."),
-});
-
-export const groupingOutputSchema = z.object({
-  groups: z.array(groupSchema).describe("Les évolutions concernées par ce lot : nouvelles, ou existantes qui reçoivent de nouvelles demandes."),
-});
-
-export type Group = z.infer<typeof groupSchema>;
+/*
+ * One group of requests, as the grouping call returns it. The call and its
+ * schema are shared with the other natures (app/topics/_lib/grouping-*.ts,
+ * nature "request"); analysis-llm.ts maps its answer to this shape.
+ */
+export interface Group {
+  /** An existing evolution expressing the same need, or null to create one. */
+  existingEvolutionId: string | null;
+  title: string;
+  problem: string;
+  summary: string;
+  kind: "new_feature" | "improvement" | "already_exists";
+  moduleId: string | null;
+  featureId: string | null;
+  confidence: "high" | "medium" | "low";
+  differences: string | null;
+  sources: { feedbackId: string; quote: string }[];
+}
 export type GroupingConfidence = Group["confidence"];
 
 /* ---------- 2. RICE signals ---------- */
@@ -85,10 +70,7 @@ export const riceEstimateSchema = z.object({
   overallImpact: z
     .enum(["minimal", "low", "medium", "high", "massive"])
     .describe("Ton propre jugement global de la gêne pour les clients, toutes demandes confondues : minimal, low, medium, high, massive. Sans criticité, stratégie ni effort. Sert de contrôle, n'entre pas dans le calcul."),
-  effortSize: z
-    .enum(["XS", "S", "M", "L", "XL"])
-    .describe("Effort de développement estimé : XS quelques jours, S 1 semaine, M 2 semaines, L 1 mois, XL 2 mois ou plus."),
-  rationale: z.string().describe("Une ou deux phrases qui justifient ces réponses et l'effort, en citant ce que disent les clients."),
+  rationale: z.string().describe("Une ou deux phrases qui justifient ces réponses, en citant ce que disent les clients."),
 });
 
 export const riceOutputSchema = z.object({
@@ -96,6 +78,26 @@ export const riceOutputSchema = z.object({
 });
 
 export type RiceEstimate = z.infer<typeof riceEstimateSchema>;
+
+/* ---------- 3. Effort ---------- */
+
+export const EFFORT_SIZE_VALUES = ["XS", "S", "M", "L", "XL"] as const;
+
+export const effortEstimateSchema = z.object({
+  ref: z.string().describe("La référence du besoin (g1, g2…), recopiée exactement."),
+  reasoning: z
+    .string()
+    .describe("En une ou deux phrases, ce qu'il faut construire (écrans, données, intégrations, plateformes) et ce qui pèse le plus. À écrire avant de choisir la taille."),
+  effortSize: z
+    .enum(EFFORT_SIZE_VALUES)
+    .describe("Effort de développement estimé : XS quelques jours, S 1 semaine, M 2 semaines, L 1 mois, XL 2 mois ou plus."),
+});
+
+export const effortOutputSchema = z.object({
+  estimates: z.array(effortEstimateSchema).describe("Une estimation par besoin fourni."),
+});
+
+export type EffortEstimate = z.infer<typeof effortEstimateSchema>;
 export type ImpactLevel = RiceEstimate["overallImpact"];
 
 /** The LLM's overall impact on IMPACT_SCALE (0.25 · 0.5 · 1 · 2 · 3). */
@@ -108,6 +110,8 @@ export type AnalysisSource = Group["sources"][number] & { clarity?: Clarity | nu
 
 export type AnalysisEvolution = Omit<Group, "confidence" | "differences" | "sources"> &
   Omit<RiceEstimate, "ref" | "requests"> & {
+    /** From the effort call (M when it skipped the group). */
+    effortSize: EffortEstimate["effortSize"];
     sources: AnalysisSource[];
     groupingConfidence: GroupingConfidence;
     groupingDifferences: string | null;

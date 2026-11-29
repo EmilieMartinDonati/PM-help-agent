@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
-import { correctRice, setEvolutionText, setReach, setStatus } from "../actions";
+import { useRouter } from "next/navigation";
+import { correctRice, estimateAction, setEvolutionText, setReach, setStatus } from "../actions";
+import { estimateState, STALE_REASON, type EstimateState } from "../_lib/estimation";
 import { applyPoEdit, resolveReview, riceInForce, sizeOfEffort, type CorrectableField } from "../_lib/corrections";
 import { priorityScore, type FormulaConfig } from "../_lib/formula";
 import { effortFromSize, quadrantOf, type Quadrant } from "../_lib/rice";
@@ -10,7 +12,7 @@ import type { Evolution, EvolutionStatus } from "../_lib/types";
 import RequestTimeline from "./RequestTimeline";
 import RiceControls from "./RiceControls";
 import SourcesChat from "./SourcesChat";
-import { FIT_META, GROUPING_META, KIND_META, QUADRANT_META, QUADRANT_STYLE } from "./ui";
+import { FIT_META, GROUPING_META, KIND_META, QUADRANT_META, QUADRANT_STYLE, formatDateTime } from "./ui";
 
 type Correction = { type: "edit"; field: CorrectableField; value: string | null } | { type: "review"; field: CorrectableField; choice: "keep" | "accept_ai" };
 type EvolutionText = { title: string; problem: string; summary: string };
@@ -84,6 +86,22 @@ export default function EvolutionDetail({
   const [, startRice] = useTransition();
   const [statusPending, startStatus] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const [estimating, startEstimate] = useTransition();
+  /** Accepting an evolution whose RICE is missing or out of date: ask first. */
+  const [askBeforeAccept, setAskBeforeAccept] = useState(false);
+  const estimate = (thenAccept = false) =>
+    startEstimate(async () => {
+      setAskBeforeAccept(false);
+      const result = await estimateAction(evolution.id).catch(() => ({ status: "failed" as const, error: "Impossible de joindre le serveur." }));
+      if (result.status === "failed") return setError(result.error);
+      setError(null);
+      if (thenAccept) {
+        addChange({ type: "status", status: "accepted" });
+        await setStatus(evolution.id, "accepted").catch(() => null);
+      }
+      router.refresh();
+    });
 
   const changeReach = (value: number | null) =>
     startRice(async () => {
@@ -117,6 +135,8 @@ export default function EvolutionDetail({
     });
 
   const { stats } = evolution;
+  const estimateInfo = estimateState(evolution);
+  const accept = () => (!estimateInfo.estimated || estimateInfo.stale ? setAskBeforeAccept(true) : changeStatus("accepted"));
   const kind = KIND_META[evolution.kind];
   const quadrant = quadrantOf(evolution.rice);
   const archived = evolution.status === "rejected" || evolution.status === "shipped";
@@ -210,44 +230,50 @@ export default function EvolutionDetail({
           )}
         </header>
 
-        <section aria-label="Priorité" className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 rounded-2xl border border-zinc-200 bg-white px-12 py-8 dark:border-zinc-800 dark:bg-zinc-950">
-          <div>
-            <div className="text-5xl font-semibold tabular-nums tracking-tight">{priorityScore(evolution, formula).toFixed(1)}</div>
-            <div className="mt-1 text-sm text-zinc-500">Score de priorité</div>
-          </div>
-          <div className="ml-auto">
-            <div className="font-semibold">{QUADRANT_META[quadrant].label}</div>
-            <div className="mb-2 text-xs text-zinc-500">{QUADRANT_META[quadrant].hint}</div>
-            <MiniMatrix quadrant={quadrant} />
-          </div>
-        </section>
+        <EstimateLine evolution={evolution} state={estimateInfo} estimating={estimating} onEstimate={() => estimate()} />
 
-        <RiceControls
-          rice={evolution.rice}
-          requests={stats.requests}
-          reachEdited={evolution.poEditedFields.includes("reach")}
-          rationale={evolution.riceRationale}
-          signals={evolution.signals}
-          aiSignals={evolution.aiSignals ?? evolution.signals}
-          aiEffortSize={evolution.aiEffortSize}
-          overrides={evolution.poOverrides}
-          toReview={evolution.poToReview}
-          companies={evolution.companies}
-          clarities={evolution.sources.map((s) => s.clarity)}
-          strategicFit={evolution.strategicFit}
-          aiStrategicFit={evolution.aiStrategicFit}
-          strategicFitReason={evolution.strategicFitReason}
-          riceSource={evolution.riceSource}
-          onReach={changeReach}
-          onCorrect={(field, value) => correct({ type: "edit", field, value })}
-          onReview={(field, choice) => correct({ type: "review", field, choice })}
-        />
+        {estimateInfo.estimated && (
+          <>
+        <section aria-label="Priorité" className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 rounded-2xl border border-zinc-200 bg-white px-12 py-8 dark:border-zinc-800 dark:bg-zinc-950">
+              <div>
+                <div className="text-5xl font-semibold tabular-nums tracking-tight">{priorityScore(evolution, formula).toFixed(1)}</div>
+                <div className="mt-1 text-sm text-zinc-500">Score de priorité</div>
+              </div>
+              <div className="ml-auto">
+                <div className="font-semibold">{QUADRANT_META[quadrant].label}</div>
+                <div className="mb-2 text-xs text-zinc-500">{QUADRANT_META[quadrant].hint}</div>
+                <MiniMatrix quadrant={quadrant} />
+              </div>
+            </section>
+    
+            <RiceControls
+              rice={evolution.rice}
+              requests={stats.requests}
+              reachEdited={evolution.poEditedFields.includes("reach")}
+              rationale={evolution.riceRationale}
+              signals={evolution.signals}
+              aiSignals={evolution.aiSignals ?? evolution.signals}
+              aiEffortSize={evolution.aiEffortSize}
+              overrides={evolution.poOverrides}
+              toReview={evolution.poToReview}
+              companies={evolution.companies}
+              clarities={evolution.sources.map((s) => s.clarity)}
+              strategicFit={evolution.strategicFit}
+              aiStrategicFit={evolution.aiStrategicFit}
+              strategicFitReason={evolution.strategicFitReason}
+              riceSource={evolution.riceSource}
+              onReach={changeReach}
+              onCorrect={(field, value) => correct({ type: "edit", field, value })}
+              onReview={(field, choice) => correct({ type: "review", field, choice })}
+            />
+          </>
+        )}
 
         <RequestTimeline dates={evolution.sources.map((s) => s.receivedAt)} now={now} />
       </div>
 
       <aside className={`h-[70vh] border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 lg:sticky lg:border-l lg:border-t-0 ${variant === "sheet" ? "lg:top-0 lg:h-[calc(100dvh-3rem-4rem)]" : "lg:top-14 lg:h-[calc(100dvh-3.5rem-4rem)]"}`}>
-        <SourcesChat sources={evolution.sources} />
+        <SourcesChat sources={evolution.sources} newIds={estimateInfo.estimated ? new Set(estimateInfo.newSources.map((s) => s.feedbackId)) : undefined} />
       </aside>
 
       <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95">
@@ -256,14 +282,29 @@ export default function EvolutionDetail({
             {archived ? "Désarchiver" : "Archiver"}
           </button>
           {error && <span className="flex-1 text-center text-sm text-red-600">{error}</span>}
-          <span className="ml-auto">
+          {askBeforeAccept && !error && (
+            <span className="flex flex-1 flex-wrap items-center justify-end gap-3 text-sm">
+              <span className="text-zinc-600 dark:text-zinc-400">
+                {estimateInfo.estimated
+                  ? `Le RICE date d'avant ${estimateInfo.newSources.length} nouvelle${estimateInfo.newSources.length > 1 ? "s" : ""} demande${estimateInfo.newSources.length > 1 ? "s" : ""}. Ré-estimer avant d'accepter ?`
+                  : "Cette évolution n'est pas encore estimée. L'estimer avant d'accepter ?"}
+              </span>
+              <button type="button" disabled={estimating} onClick={() => estimate(true)} className={`${BUTTON} bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900`}>
+                {estimating ? "Estimation…" : estimateInfo.estimated ? "Ré-estimer puis accepter" : "Estimer puis accepter"}
+              </button>
+              <button type="button" disabled={estimating} onClick={() => (setAskBeforeAccept(false), changeStatus("accepted"))} className={SECONDARY}>
+                Accepter quand même
+              </button>
+            </span>
+          )}
+          <span className={askBeforeAccept ? "hidden" : "ml-auto"}>
             {accepted ? (
               <button type="button" disabled={statusPending} onClick={() => changeStatus("to_review")} className={SECONDARY}>
                 Remettre à l&apos;étude
               </button>
             ) : (
               !archived && (
-                <button type="button" disabled={statusPending} onClick={() => changeStatus("accepted")} className={`${BUTTON} bg-emerald-600 text-white hover:bg-emerald-700`}>
+                <button type="button" disabled={statusPending} onClick={accept} className={`${BUTTON} bg-emerald-600 text-white hover:bg-emerald-700`}>
                   Accepter
                 </button>
               )
@@ -272,5 +313,48 @@ export default function EvolutionDetail({
         </div>
       </footer>
     </div>
+  );
+}
+
+/** When the RICE was estimated and on what; "Estimer" or "Ré-estimer". */
+function EstimateLine({ evolution, state, estimating, onEstimate }: { evolution: Evolution; state: EstimateState; estimating: boolean; onEstimate: () => void }) {
+  const button = (
+    <button
+      type="button"
+      onClick={onEstimate}
+      disabled={estimating}
+      className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+    >
+      {estimating ? "Estimation en cours…" : state.estimated ? "Ré-estimer" : "Estimer"}
+    </button>
+  );
+  const on = evolution.estimatedRequests ?? evolution.sources.length - state.newSources.length;
+  if (!state.estimated) {
+    return (
+      <section aria-label="Estimation" className="flex flex-wrap items-center gap-4 rounded-2xl border border-sky-200 bg-sky-50 px-8 py-6 dark:border-sky-900 dark:bg-sky-950/40">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">Pas encore estimée</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {evolution.sources.length} demande{evolution.sources.length > 1 ? "s" : ""} regroupée{evolution.sources.length > 1 ? "s" : ""}. L&apos;estimation calcule le RICE, le score et la place dans la matrice.
+          </p>
+        </div>
+        {button}
+      </section>
+    );
+  }
+  return (
+    <section
+      aria-label="Estimation"
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-5 py-3 text-sm ${state.stale ? "border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"}`}
+    >
+      <span className="text-zinc-600 dark:text-zinc-400">
+        Estimé le {formatDateTime(evolution.estimatedAt!)} sur {on} demande{on > 1 ? "s" : ""}
+        {state.newSources.length > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · +{state.newSources.length} depuis</span>}
+      </span>
+      {state.stale && (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">À ré-estimer · {STALE_REASON[state.reason!]}</span>
+      )}
+      <span className="ml-auto">{button}</span>
+    </section>
   );
 }

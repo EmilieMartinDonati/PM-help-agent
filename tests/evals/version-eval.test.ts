@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { defaultGoldenDataset } from "@/app/agent/_lib/golden";
+import { defaultGoldenDataset } from "@/app/quality/_lib/golden/golden";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
-import { evaluateVersion, fingerprintOf, versionKeyOf } from "@/app/agent/_lib/version-eval";
-import { METRICS } from "@/app/agent/_lib/version-eval-shared";
+import { evaluateVersion, fingerprintOf, versionKeyOf } from "@/app/quality/_lib/analysis/version-eval";
+import { METRICS } from "@/app/quality/_lib/analysis/version-eval-shared";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 
 const ruleSet = buildRuleSet("analysis", null, []);

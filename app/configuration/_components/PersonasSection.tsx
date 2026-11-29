@@ -118,9 +118,9 @@ export default function PersonasSection({ personas }: { personas: Persona[] }) {
     <section aria-labelledby="personas-title">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 id="personas-title" className="text-xl font-semibold">
+          <h2 id="personas-title" className="text-lg font-semibold">
             Personas <span className="text-base font-normal text-zinc-500">· {personas.length}</span>
-          </h1>
+          </h2>
           <p className="text-sm text-zinc-500">Les utilisateurs types du produit. L&apos;agent les utilise pour écrire les « En tant que… » des user stories.</p>
         </div>
         {personas.length < MAX_PERSONAS && !adding && (

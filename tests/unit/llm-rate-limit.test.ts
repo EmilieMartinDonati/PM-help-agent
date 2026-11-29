@@ -105,3 +105,14 @@ describe("rate limits", () => {
     expect(bad).toBe(1);
   });
 });
+
+describe("OpenAI credit spent", () => {
+  it("is not a rate limit: no wait, no retry", async () => {
+    const { rateLimitWaitMs, isTransient, isQuotaExhausted } = await import("@/lib/llm-rate-limit");
+    const error = { statusCode: 429, isRetryable: true, responseBody: '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}', responseHeaders: {} };
+    expect(isQuotaExhausted(error)).toBe(true);
+    expect(rateLimitWaitMs(error)).toBeNull();
+    expect(isTransient(error)).toBe(false);
+    expect(rateLimitWaitMs({ statusCode: 429, responseHeaders: { "retry-after": "2" } })).toBe(2000);
+  });
+});

@@ -50,8 +50,8 @@ export function riceScore(rice: Rice, stats: Pick<EvolutionStats, "requests">): 
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Frequencies come from the stored sources, never from the LLM. */
-export function computeStats(sources: EvolutionSource[], now = Date.now()): EvolutionStats {
-  const age = (s: EvolutionSource) => now - new Date(s.receivedAt).getTime();
+export function computeStats(sources: Pick<EvolutionSource, "receivedAt" | "rating" | "source">[], now = Date.now()): EvolutionStats {
+  const age = (s: Pick<EvolutionSource, "receivedAt">) => now - new Date(s.receivedAt).getTime();
   const last7Days = sources.filter((s) => age(s) <= 7 * DAY).length;
   const last30Days = sources.filter((s) => age(s) <= 30 * DAY).length;
   const previous30Days = sources.filter((s) => age(s) > 30 * DAY && age(s) <= 60 * DAY).length;

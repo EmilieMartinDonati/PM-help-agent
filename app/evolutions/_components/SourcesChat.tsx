@@ -55,27 +55,59 @@ function Highlighted({ body, quote }: { body: string; quote: string }) {
   );
 }
 
-export default function SourcesChat({ sources }: { sources: EvolutionSource[] }) {
+type ChatSource = Pick<EvolutionSource, "feedbackId" | "quote" | "source" | "authorName" | "subject" | "body" | "rating" | "receivedAt" | "sourceUrl"> & {
+  churnRisk?: boolean;
+};
+
+/**
+ * `newIds`: the requests that came after the estimate. They come first, apart
+ * and highlighted, so a customer at risk of leaving is seen at once.
+ */
+export default function SourcesChat({ sources, channel = "demandes-clients", newIds }: { sources: ChatSource[]; channel?: string; newIds?: Set<string> }) {
   const listRef = useRef<HTMLOListElement>(null);
-  const messages = [...sources].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+  const byDate = [...sources].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+  const fresh = newIds?.size ? byDate.filter((s) => newIds.has(s.feedbackId)) : [];
+  const messages = fresh.length ? byDate.filter((s) => !newIds!.has(s.feedbackId)) : byDate;
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, []);
+    // With new requests on top, stay at the top; otherwise show the latest message.
+    if (!fresh.length) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [fresh.length]);
 
   return (
     <section aria-labelledby="chat-title" className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
         <h2 id="chat-title" className="font-semibold">
-          <span className="text-zinc-400">#</span> demandes-clients
+          <span className="text-zinc-400">#</span> {channel}
         </h2>
         <span className="text-xs text-zinc-500">
-          {messages.length} message{messages.length > 1 ? "s" : ""}
+          {sources.length} message{sources.length > 1 ? "s" : ""}
+          {fresh.length > 0 && ` · ${fresh.length} depuis l'estimation`}
         </span>
       </header>
       <ol ref={listRef} className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        {fresh.length > 0 && (
+          <>
+            <li className="-mx-5 -mt-4 mb-2 bg-amber-50 px-5 py-2 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Depuis l&apos;estimation · {fresh.length}
+            </li>
+            {fresh.map((s) => (
+              <Message key={s.feedbackId} s={s} fresh />
+            ))}
+            <li className="-mx-5 border-t border-zinc-200 px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:border-zinc-800">Avant l&apos;estimation</li>
+          </>
+        )}
         {messages.map((s) => (
-          <li key={s.feedbackId} className="flex gap-3">
+          <Message key={s.feedbackId} s={s} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Message({ s, fresh = false }: { s: ChatSource; fresh?: boolean }) {
+  return (
+          <li className={`flex gap-3 ${fresh ? "-mx-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30" : ""}`}>
             <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${AVATAR[s.source]}`} aria-hidden="true">
               {initials(s.authorName)}
             </div>
@@ -86,6 +118,7 @@ export default function SourcesChat({ sources }: { sources: EvolutionSource[] })
                   {SOURCE_META[s.source].label} · {formatDateTime(s.receivedAt)}
                 </span>
                 {s.rating !== null && <span className="text-[11px] text-amber-500">{"★".repeat(s.rating)}</span>}
+                {s.churnRisk && <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white">Risque de churn</span>}
               </div>
               {s.subject && <div className="mt-0.5 text-sm font-medium text-zinc-700 dark:text-zinc-300">{s.subject}</div>}
               <p className="mt-0.5 whitespace-pre-line break-words text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
@@ -98,8 +131,5 @@ export default function SourcesChat({ sources }: { sources: EvolutionSource[] })
               )}
             </div>
           </li>
-        ))}
-      </ol>
-    </section>
   );
 }

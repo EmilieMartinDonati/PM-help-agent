@@ -12,15 +12,15 @@ export const RESET_GROUPS = {
     // Children first; the foreign keys cascade anyway.
     tables: [
       ["user_stories", "id"],
-      ["story_briefs", "evolution_id"],
       ["rice_corrections", "id"],
       ["grouping_corrections", "id"],
-      ["evolution_feedbacks", "evolution_id"],
+      ["topic_feedbacks", "topic_id"],
       ["evolutions", "id"],
+      ["topics", "id"],
       ["analysis_runs", "id"],
       ["feedbacks", "id"],
     ],
-    memory: ["__storyStore2", "__evolutionStore", "__feedbackStore"],
+    memory: ["__storyStore2", "__evolutionStore", "__feedbackStore", "__topicStore"],
   },
   configuration: {
     label: "Configuration : modules, fonctionnalités, personas, stratégie et clients premium",
@@ -44,10 +44,9 @@ export const RESET_GROUPS = {
   evaluations: {
     label: "Évaluations de l'agent (versions et réponses enregistrées)",
     tables: [
-      ["analysis_evals", "id"],
-      ["eval_runs", "id"],
+      ["agent_evals", "id"],
     ],
-    memory: ["__analysisEvals", "__evalRuns"],
+    memory: ["__analysisEvals"],
   },
   costs: {
     label: "Traces des appels LLM (onglet Coûts)",

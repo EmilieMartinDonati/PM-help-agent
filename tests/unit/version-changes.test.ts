@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canReplay, describeChanges, type Fingerprint } from "@/app/agent/_lib/version-eval-shared";
+import { canReplay, describeChanges, type Fingerprint } from "@/app/quality/_lib/analysis/version-eval-shared";
 
 const v1: Fingerprint = {
   groupingModel: "groq/openai/gpt-oss-20b",

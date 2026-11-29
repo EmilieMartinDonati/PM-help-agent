@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { testTriageRules } from "../actions";
-import type { TriageEvalResult } from "../_lib/triage-eval";
+import type { TriageEvalResult } from "@/app/quality/_lib/triage/triage-eval";
 
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 
@@ -27,6 +27,14 @@ export default function TriageTest({ llmConfigured }: { llmConfigured: boolean }
         { label: "Demande oui / non", value: pct(latest.request, latest.total), before: previous && pct(previous.request, previous.total) },
         { label: "Critique oui / non", value: pct(latest.critical, latest.total), before: previous && pct(previous.critical, previous.total) },
         { label: "Bon module (bugs)", value: pct(latest.module, latest.bugs), before: previous && pct(previous.module, previous.bugs) },
+        { label: "Question d'usage oui / non", value: pct(latest.usage, latest.total), before: previous && pct(previous.usage, previous.total) },
+        { label: "Avis oui / non", value: pct(latest.opinion, latest.total), before: previous && pct(previous.opinion, previous.total) },
+        {
+          label: `Risques de churn trouvés (${latest.churnFound}/${latest.churnExpected})`,
+          value: pct(latest.churnFound, latest.churnExpected),
+          before: previous && pct(previous.churnFound, previous.churnExpected),
+          note: latest.churnFalse ? `${latest.churnFalse} signalé${latest.churnFalse > 1 ? "s" : ""} à tort` : "aucun à tort",
+        },
       ]
     : [];
 
@@ -52,7 +60,7 @@ export default function TriageTest({ llmConfigured }: { llmConfigured: boolean }
             {rows.map((row) => {
               const delta = row.before === undefined ? null : row.value - row.before;
               return (
-                <div key={row.label} className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900">
+                <div key={row.label.split(" (")[0]} className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900">
                   <div className="text-xs text-zinc-500">{row.label}</div>
                   <div className="text-2xl font-semibold tabular-nums">
                     {row.value} %
@@ -63,6 +71,7 @@ export default function TriageTest({ llmConfigured }: { llmConfigured: boolean }
                       </span>
                     )}
                   </div>
+                  {row.note && <div className="text-xs text-zinc-500">{row.note}</div>}
                 </div>
               );
             })}

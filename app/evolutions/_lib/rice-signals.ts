@@ -19,7 +19,7 @@ import { CONFIDENCE_SCALE, IMPACT_SCALE } from "./rice";
 /**
  * Version of the computation rules in this file (impact, confidence,
  * combination of the requests). Raise it at every change of a rule: the
- * evaluations (Qualité → Évaluations) then count a new version, and the
+ * evaluations (Qualité → Regroupement / RICE → Évaluations) then count a new version, and the
  * stored LLM answers can be replayed with the new rules.
  * 1 = blocking/frequency/breadth grid · 2 = "unknown" signals · 3 = per-request
  * signals combined · 4 = monthly, costly workaround and business stakes.

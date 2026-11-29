@@ -7,13 +7,14 @@
 
 export interface ModelPrice {
   input: number;
-  /** Input tokens read from Groq's prompt cache; null = no cache discount. */
+  /** Input tokens read from the provider's prompt cache; null = no cache discount. */
   cachedInput: number | null;
   output: number;
 }
 
-export const PRICES_CHECKED_AT = "2026-11-27";
-export const PRICES_SOURCE = "Groq (blog « gpt-oss improvements, prompt caching and lower pricing ») et relevés de prix GroqCloud";
+export const PRICES_CHECKED_AT = "2026-11-29";
+export const PRICES_SOURCE =
+  "Groq (blog « gpt-oss improvements, prompt caching and lower pricing ») et relevés de prix GroqCloud ; OpenAI : pages modèles et relevés de prix (GPT-6.1 Terra au tarif le plus haut relevé)";
 
 /** Keyed by the label of lib/llm.ts: "provider/model". */
 export const PRICES: Record<string, ModelPrice> = {
@@ -21,6 +22,8 @@ export const PRICES: Record<string, ModelPrice> = {
   "groq/openai/gpt-oss-120b": { input: 0.15, cachedInput: 0.075, output: 0.6 },
   "groq/llama-3.3-70b-versatile": { input: 0.59, cachedInput: null, output: 0.79 },
   "groq/llama-3.1-8b-instant": { input: 0.05, cachedInput: null, output: 0.08 },
+  "openai/gpt-6.1-terra": { input: 1, cachedInput: 0.05, output: 5 },
+  "openai/gpt-6-luna": { input: 0.05, cachedInput: 0.005, output: 0.25 },
 };
 
 export interface TokenCounts {

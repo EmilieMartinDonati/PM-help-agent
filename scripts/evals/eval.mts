@@ -1,6 +1,6 @@
 /**
  * Evaluates the current version of the analysis (grouping + RICE) against the
- * reference dataset, and records it: it shows in Qualité → Évaluations.
+ * reference dataset, and records it: it shows in Qualité → Regroupement / RICE → Évaluations.
  *
  *   npm run eval                    3 runs with the model (.env.local)
  *   npm run eval -- --runs 5
@@ -9,10 +9,10 @@
  *                                   through the current computation (no LLM)
  *   npm run eval -- --replay <id>   same, for a given evaluation
  */
-import { fingerprintOf, versionKeyOf } from "../../app/agent/_lib/version-eval";
-import { startEvaluation, startReplay } from "../../app/agent/_lib/version-eval-run";
-import { listAnalysisEvals } from "../../app/agent/_lib/version-eval-store";
-import { describeChanges, METRIC_LABELS, METRICS, type AnalysisEvalRun } from "../../app/agent/_lib/version-eval-shared";
+import { fingerprintOf, versionKeyOf } from "../../app/quality/_lib/analysis/version-eval";
+import { startEvaluation, startReplay } from "../../app/quality/_lib/analysis/version-eval-run";
+import { listAnalysisEvals } from "../../app/quality/_lib/analysis/version-eval-store";
+import { describeChanges, METRIC_LABELS, METRICS, type AnalysisEvalRun } from "../../app/quality/_lib/analysis/version-eval-shared";
 import { resolveAnalysisModels } from "../../lib/llm";
 import { loadGolden } from "./load-golden.mjs";
 import { loadAnalysisRuleSet, loadModules } from "./load-context.mjs";
@@ -63,4 +63,4 @@ for (const m of METRICS) {
   const was = previous?.result?.summary[m].mean;
   console.log(`  ${METRIC_LABELS[m].padEnd(36)}${pct(s.mean)}  ${pct(s.min)}–${pct(s.max).trim()}${was === undefined ? "" : `   ${pct(was)}`}`);
 }
-console.log("\nRésultat enregistré : Qualité → Évaluations.");
+console.log("\nRésultat enregistré : Qualité → Regroupement / RICE → Évaluations.");

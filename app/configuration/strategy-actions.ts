@@ -1,10 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { z } from "zod";
-import { alignEvolutions } from "@/app/evolutions/_lib/alignment";
-import { MAX_PREMIUM_DOMAINS, MAX_STRATEGY_LENGTH, strategyVersion, type ProductStrategy } from "./_lib/strategy";
+import { MAX_PREMIUM_DOMAINS, MAX_STRATEGY_LENGTH, type ProductStrategy } from "./_lib/strategy";
 import { getStrategy, saveStrategy } from "./_lib/strategy-store";
 
 /* TODO once sign-in exists: check the user. */
@@ -21,10 +19,6 @@ export async function saveStrategyAction(patch: unknown): Promise<{ ok: true; va
   try {
     const current = await getStrategy();
     const value = await saveStrategy({ ...current, ...parsed.data });
-    if (strategyVersion(value.strategy) !== strategyVersion(current.strategy)) {
-      // A new strategy: re-judge the alignment of the evolutions, after the response.
-      after(() => alignEvolutions().catch((error) => console.error("[evolutions alignment]", error)));
-    }
     revalidatePath("/configuration/strategie");
     revalidatePath("/evolutions");
     return { ok: true, value };

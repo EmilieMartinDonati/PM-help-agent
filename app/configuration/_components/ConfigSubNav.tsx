@@ -8,9 +8,9 @@ import ResetDatabaseButton from "./ResetDatabaseButton";
 
 /* Stepper-style sub-navigation: one horizontal line, each step preceded by a colored dot. */
 const TABS = [
-  { href: "/configuration/repository", label: "Repository", exact: false, dot: "bg-sky-500" },
-  { href: "/configuration/strategie", label: "Stratégie", exact: false, dot: "bg-violet-500" },
+  { href: "/configuration/repository", label: "Github", exact: false, dot: "bg-sky-500" },
   { href: "/configuration/produit", label: "Produit", exact: false, dot: "bg-emerald-500" },
+  { href: "/configuration/strategie", label: "Stratégie", exact: false, dot: "bg-violet-500" },
   { href: "/configuration/personas", label: "Personas", exact: false, dot: "bg-amber-500" },
 ] as const;
 

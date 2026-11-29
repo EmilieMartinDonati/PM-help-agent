@@ -121,15 +121,21 @@ export default function PersonasSection({ personas }: { personas: Persona[] }) {
           <h2 id="personas-title" className="text-lg font-semibold">
             Personas <span className="text-base font-normal text-zinc-500">· {personas.length}</span>
           </h2>
-          <p className="text-sm text-zinc-500">Les utilisateurs types du produit. L&apos;agent les utilise pour écrire les « En tant que… » des user stories.</p>
         </div>
         {personas.length < MAX_PERSONAS && !adding && (
-          <button type="button" onClick={() => setAdding(true)} className="rounded-md px-2 py-1 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800">
-            + Ajouter un persona
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Ajouter un persona
           </button>
         )}
       </div>
-      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {personas.map((persona) => (
           <PersonaCard key={persona.id} persona={persona} />
         ))}

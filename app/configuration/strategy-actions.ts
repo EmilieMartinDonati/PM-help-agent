@@ -20,6 +20,7 @@ export async function saveStrategyAction(patch: unknown): Promise<{ ok: true; va
     const current = await getStrategy();
     const value = await saveStrategy({ ...current, ...parsed.data });
     revalidatePath("/configuration/strategie");
+    revalidatePath("/configuration/personas");
     revalidatePath("/evolutions");
     return { ok: true, value };
   } catch (error) {

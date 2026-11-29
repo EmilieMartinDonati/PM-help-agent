@@ -82,7 +82,7 @@ export default function RepositorySection() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="repo-title" className="text-lg font-semibold">
-              Repository
+              Dépôt Github
             </h2>
             <p className="mt-1 text-sm text-zinc-500">Importez le dépôt GitHub du produit : l&apos;agent y repère les modules et fonctionnalités pour pré-remplir l&apos;onglet Produit.</p>
           </div>

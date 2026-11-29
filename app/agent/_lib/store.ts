@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import { cleanFormula, type FormulaConfig } from "@/app/evolutions/_lib/formula";
+import { cleanStoryFormat, type StoryFormat } from "@/app/user-stories/_lib/story-format";
 import { buildRuleSet, cleanKeywords, DEFAULT_CRITICAL_THRESHOLD, defaultTriageSettings, MAX_RULE_LENGTH, MAX_RULES_PER_SCOPE } from "./rules";
 import type { AgentRule, RuleAuthor, RuleScope, RuleSet, TriageSettings } from "./types";
 
@@ -13,6 +14,7 @@ import type { AgentRule, RuleAuthor, RuleScope, RuleSet, TriageSettings } from "
 interface MemoryStore {
   triageSettings: TriageSettings | null;
   formula?: FormulaConfig;
+  storyFormat?: StoryFormat;
   rules: AgentRule[];
   snapshots: Map<string, unknown>;
 }
@@ -80,6 +82,29 @@ export async function saveFormula(input: unknown): Promise<FormulaConfig> {
   const { error } = await createAdminClient()
     .from("agent_settings")
     .upsert({ scope: "analysis", formula: clean as unknown as Json }, { onConflict: "scope" });
+  if (error) throw new Error(error.message);
+  return clean;
+}
+
+/* ---------- Format of the user stories (Agent → User stories) ---------- */
+
+export async function getStoryFormat(): Promise<StoryFormat> {
+  if (!isAdminConfigured()) return cleanStoryFormat(memory().storyFormat);
+  const { data, error } = await createAdminClient().from("agent_settings").select("story_format").eq("scope", "user_stories").maybeSingle();
+  if (error) throw new Error(error.message);
+  // Never saved: the default format, with the default exemplary stories.
+  return cleanStoryFormat(data?.story_format ?? undefined);
+}
+
+export async function saveStoryFormat(input: unknown): Promise<StoryFormat> {
+  const clean = cleanStoryFormat(input);
+  if (!isAdminConfigured()) {
+    memory().storyFormat = clean;
+    return clean;
+  }
+  const { error } = await createAdminClient()
+    .from("agent_settings")
+    .upsert({ scope: "user_stories", story_format: clean as unknown as Json }, { onConflict: "scope" });
   if (error) throw new Error(error.message);
   return clean;
 }

@@ -55,6 +55,7 @@ export async function alignEvolutions(resolved: ResolvedModel | null = resolveMo
         return fit ? { id: item.id, fit: fit.fit, reason: fit.reason.trim().slice(0, MAX_REASON) } : { id: item.id, fit: "neutral" as const, reason: "Non évaluée par l'agent." };
       }),
       version,
+      strategy,
     );
     result.judged += items.length;
   }

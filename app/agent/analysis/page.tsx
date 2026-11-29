@@ -60,7 +60,7 @@ async function AnalysisRules() {
       </Section>
 
       <DevOnly>
-      <Section title="Mesurer le regroupement" description="L'analyse est rejouée sur les demandes de démo, dont on connaît le bon regroupement. Le tri est supposé parfait : seul le regroupement est mesuré.">
+      <Section title="Mesurer le regroupement" description="L'analyse est rejouée sur les demandes du jeu de référence (onglet Qualité), dont on connaît le bon regroupement. Le tri est supposé parfait : seul le regroupement est mesuré.">
         <AnalysisTest llmConfigured={isLlmConfigured()} />
       </Section>
       </DevOnly>
@@ -78,7 +78,7 @@ async function AnalysisRules() {
       <PromptPreview
         prompt={analysisSystemPrompt(instructionsBlock(ruleSet.instructions))}
         version={ruleSet.version}
-        extra="À chaque appel s'ajoutent le catalogue, la liste des évolutions existantes, puis jusqu'à 20 demandes. Chaque analyse garde la version des règles utilisée."
+        extra="Deux appels par lot de 20 demandes. Regroupement : le catalogue, la liste des évolutions existantes et les demandes. RICE : les besoins trouvés, avec leurs extraits, le début de chaque message et jusqu'à 10 extraits des demandes précédentes. Chaque analyse garde la version des règles utilisée."
       />
       </DevOnly>
     </div>

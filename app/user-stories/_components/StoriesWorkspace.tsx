@@ -129,7 +129,7 @@ function StoryCard({ story, title }: { story: UserStory; title: string }) {
         <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(24, body.split("\n").length + 2)} aria-label="User story" className="w-full rounded-lg border border-zinc-300 bg-white p-3 font-sans text-[15px] leading-relaxed outline-none focus:border-zinc-900 dark:border-zinc-700 dark:bg-zinc-900" />
       ) : (
         <p onDoubleClick={() => setEditing(true)} className="whitespace-pre-wrap text-[15px] leading-relaxed">
-          {story.body}
+          <StoryText body={story.body} />
         </p>
       )}
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
@@ -278,4 +278,28 @@ export default function StoriesWorkspace({ evolutions, jobs, stories }: { evolut
       )}
     </div>
   );
+}
+
+/** The headings of the team's format, at the start of a line ("Questions ouvertes :", "Hors périmètre :"…). */
+const HEADING = /^(-\s)?(Contexte|À cet effet|Périmètre|Inclus|Hors périmètre|Critères d'acceptation|Exigences non fonctionnelles|Mesure du succès|Complexité|Questions ouvertes|À creuser avec les clients|Autres besoins repérés dans les demandes, à traiter à part)\s?:/;
+
+/** The story as written, headings in bold. Display only: the stored text (edited, copied) stays plain. */
+function StoryText({ body }: { body: string }) {
+  return body.split("\n").map((line, i) => {
+    const match = HEADING.exec(line);
+    return (
+      <span key={i}>
+        {i > 0 && "\n"}
+        {match ? (
+          <>
+            {match[1] ?? ""}
+            <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{match[0].slice(match[1]?.length ?? 0)}</strong>
+            {line.slice(match[0].length)}
+          </>
+        ) : (
+          line
+        )}
+      </span>
+    );
+  });
 }

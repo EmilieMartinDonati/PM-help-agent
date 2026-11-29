@@ -4,9 +4,11 @@ import { planAnalysis } from "@/app/evolutions/_lib/analysis-plan";
 import type { AnalysisEvolution } from "@/app/evolutions/_lib/analysis-schema";
 import { heuristicAnalysis } from "@/app/evolutions/_lib/heuristic-analysis";
 import type { EvolutionKind, Rice } from "@/app/evolutions/_lib/types";
-import { companyKey, type RiceSignals } from "@/app/evolutions/_lib/rice-signals";
-import { REQUEST_TOPICS, simulatedEmails, simulatedReviews, simulatedTickets, type RequestTopic } from "@/app/issues/_lib/simulated-data";
-import type { ResolvedModel } from "@/lib/llm";
+import { companyKey, type Clarity, type RequestSignals, type RiceSignals } from "@/app/evolutions/_lib/rice-signals";
+import { defaultGoldenDataset, type GoldenDataset } from "./golden";
+
+type RequestTopic = string;
+import { analysisModelsLabel, type AnalysisModels } from "@/lib/llm";
 import { instructionsBlock } from "./rules";
 import type { RuleSet } from "./types";
 
@@ -70,53 +72,74 @@ export interface Item extends AnalysisInput {
   company: string;
 }
 
-/** Interleaved like real arrivals: a review, a ticket, an email… */
-export function items(): Item[] {
-  const lists = [
-    simulatedReviews.map((r) => ({ id: r.id, source: "trustpilot", subject: r.title, body: r.text, expected: r.expected.requests, company: companyKey({ authorEmail: null, authorName: r.name, feedbackId: r.id }) })),
-    simulatedTickets.map((t) => ({ id: t.id, source: "gorgias", subject: t.subject, body: t.message, expected: t.expected.requests, company: companyKey({ authorEmail: t.email, authorName: t.name, feedbackId: t.id }) })),
-    simulatedEmails.map((e) => ({ id: e.id, source: "email", subject: e.subject, body: e.text, expected: e.expected.requests, company: companyKey({ authorEmail: e.email, authorName: e.name, feedbackId: e.id }) })),
-  ];
-  const out: Item[] = [];
-  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const list of lists) if (list[i]) out.push(list[i]!);
-  return out.filter((item) => item.expected.length > 0);
+/** The feedbacks of the dataset that ask for something, in their order. */
+export function items(dataset: GoldenDataset = defaultGoldenDataset()): Item[] {
+  return dataset.feedbacks
+    .filter((f) => f.requests.length > 0)
+    .map((f) => ({ id: f.id, source: f.source, subject: f.subject, body: f.body, expected: f.requests, company: companyKey({ authorEmail: f.authorEmail, authorName: f.authorName, feedbackId: f.id }) }));
 }
 
 export interface SimEvolution extends ExistingEvolutionBrief {
   kind: EvolutionKind;
   featureId: string | null;
   sources: string[];
+  /** Clarity and signals of each source, same order (judged by the RICE call). */
+  clarities: (Clarity | null)[];
+  requestSignals: (RequestSignals | null)[];
+  /** The LLM's own overall impact (control), latest. */
+  llmImpact: number | null;
   /** Latest values computed by the code from the model's signals. */
   rice: Omit<Rice, "reach">;
   signals: RiceSignals;
 }
 
-/** The grouping, batch by batch like production, in memory. */
+export interface Simulation {
+  all: Item[];
+  evolutions: SimEvolution[];
+  topicOf: Map<string, RequestTopic | null>;
+  unassigned: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** What the model (or the keyword rules) answered, batch by batch: replayable with other computation rules. */
+  answers: AnalysisEvolution[][];
+}
+
+/**
+ * The analysis, batch by batch like production, in memory. With `replay`, the
+ * answers of an earlier run are reused instead of calling the model: only the
+ * code (checks, combination, impact, confidence) runs again.
+ */
 export async function simulateAnalysis(
   modules: Module[],
   ruleSet: RuleSet,
-  resolved: ResolvedModel | null,
-): Promise<{ all: Item[]; evolutions: SimEvolution[]; topicOf: Map<string, RequestTopic | null>; unassigned: number; inputTokens: number; outputTokens: number }> {
-  const all = items();
+  models: AnalysisModels | null,
+  dataset: GoldenDataset = defaultGoldenDataset(),
+  replay?: AnalysisEvolution[][],
+): Promise<Simulation> {
+  const all = items(dataset);
   const byId = new Map(all.map((i) => [i.id, i]));
   const evolutions: SimEvolution[] = [];
   const instructions = instructionsBlock(ruleSet.instructions);
   let inputTokens = 0;
   let outputTokens = 0;
   let unassigned = 0;
+  const answers: AnalysisEvolution[][] = [];
 
   for (let i = 0; i < all.length; i += ANALYSIS_BATCH_SIZE) {
     const batch = all.slice(i, i + ANALYSIS_BATCH_SIZE);
     const existing = evolutions.map((e) => ({ id: e.id, title: e.title, summary: e.summary, kind: e.kind }));
     let answer: AnalysisEvolution[];
-    if (resolved) {
-      const llm = await analyzeWithLlm(batch, existing, modules, resolved, instructions);
+    if (replay) {
+      answer = replay[answers.length] ?? [];
+    } else if (models) {
+      const llm = await analyzeWithLlm(batch, existing, modules, models, instructions);
       answer = llm.evolutions;
       inputTokens += llm.usage.inputTokens;
       outputTokens += llm.usage.outputTokens;
     } else {
       answer = heuristicAnalysis(batch, existing, modules);
     }
+    answers.push(answer);
     // Same checks as production (ids, catalog, quotes).
     const plan = planAnalysis(answer, {
       pendingIds: batch.map((f) => f.id),
@@ -125,6 +148,8 @@ export async function simulateAnalysis(
       bodies: Object.fromEntries(batch.map((f) => [f.id, f.body])),
       companyOf: Object.fromEntries(batch.map((f) => [f.id, f.company])),
       existingCompanies: Object.fromEntries(evolutions.map((e) => [e.id, e.sources.map((id) => byId.get(id)!.company)])),
+      existingClarities: Object.fromEntries(evolutions.map((e) => [e.id, e.clarities])),
+      existingRequestSignals: Object.fromEntries(evolutions.map((e) => [e.id, e.requestSignals])),
     });
     for (const create of plan.creates) {
       evolutions.push({
@@ -134,6 +159,9 @@ export async function simulateAnalysis(
         kind: create.evolution.kind,
         featureId: create.evolution.featureId,
         sources: create.sources.map((s) => s.feedbackId),
+        clarities: create.sources.map((s) => s.clarity),
+        requestSignals: create.sources.map((s) => s.signals),
+        llmImpact: create.evolution.llmImpact ?? null,
         rice: create.evolution.rice,
         signals: create.evolution.signals,
       });
@@ -142,8 +170,14 @@ export async function simulateAnalysis(
       const target = evolutions.find((e) => e.id === update.id)!;
       if (update.proposal.summary) target.summary = update.proposal.summary;
       target.rice = update.proposal.rice;
+      target.llmImpact = update.proposal.llmImpact;
       target.signals = update.proposal.signals;
-      for (const s of update.sources) if (!target.sources.includes(s.feedbackId)) target.sources.push(s.feedbackId);
+      for (const s of update.sources) {
+        if (target.sources.includes(s.feedbackId)) continue;
+        target.sources.push(s.feedbackId);
+        target.clarities.push(s.clarity);
+        target.requestSignals.push(s.signals);
+      }
     }
     unassigned += plan.unassigned.length;
   }
@@ -156,12 +190,20 @@ export async function simulateAnalysis(
     const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
     topicOf.set(e.id, best ? best[0] : null);
   }
-  return { all, evolutions, topicOf, unassigned, inputTokens, outputTokens };
+  return { all, evolutions, topicOf, unassigned, inputTokens, outputTokens, answers };
 }
 
-export async function evaluateAnalysis(modules: Module[], ruleSet: RuleSet, resolved: ResolvedModel | null): Promise<AnalysisEvalResult> {
+export async function evaluateAnalysis(modules: Module[], ruleSet: RuleSet, models: AnalysisModels | null, dataset: GoldenDataset = defaultGoldenDataset()): Promise<AnalysisEvalResult> {
   const started = Date.now();
-  const { all, evolutions, topicOf, unassigned, inputTokens, outputTokens } = await simulateAnalysis(modules, ruleSet, resolved);
+  const sim = await simulateAnalysis(modules, ruleSet, models, dataset);
+  return { mode: analysisModelsLabel(models) ?? "règles (sans LLM)", rulesVersion: ruleSet.version, ...scoreGrouping(sim, modules, dataset), durationMs: Date.now() - started };
+}
+
+/** How well a simulated analysis grouped the requests, against the reference. Pure. */
+export function scoreGrouping(sim: Simulation, modules: Module[], dataset: GoldenDataset): Omit<AnalysisEvalResult, "mode" | "rulesVersion" | "durationMs"> {
+  const { all, evolutions, topicOf, unassigned, inputTokens, outputTokens } = sim;
+  const needOf = new Map(dataset.needs.map((n) => [n.key, n]));
+  const labelOf = (key: string) => needOf.get(key)?.label ?? key;
   const byId = new Map(all.map((i) => [i.id, i]));
 
   const mistakes: string[] = [];
@@ -184,12 +226,13 @@ export async function evaluateAnalysis(modules: Module[], ruleSet: RuleSet, reso
         found.add(`${id}:${topic}`);
       } else {
         wrong++;
-        mistakes.push(`« ${e.title} » contient ${id}, qui demande : ${byId.get(id)!.expected.map((t) => REQUEST_TOPICS[t].label).join(", ")}`);
+        mistakes.push(`« ${e.title} » contient ${id}, qui demande : ${byId.get(id)!.expected.map(labelOf).join(", ")}`);
       }
     }
     if (wrong > 0) mixedEvolutions++;
     if (!topic) continue;
-    const expected = REQUEST_TOPICS[topic];
+    const expected = needOf.get(topic);
+    if (!expected) continue;
     if (e.kind === expected.kind) correctKind++;
     else mistakes.push(`« ${e.title} » : type attendu ${expected.kind}, obtenu ${e.kind}`);
     if (expected.feature) {
@@ -199,19 +242,17 @@ export async function evaluateAnalysis(modules: Module[], ruleSet: RuleSet, reso
     }
   }
 
-  const topics = [...new Set(all.flatMap((i) => i.expected))];
+  const topics = [...new Set(all.flatMap((i) => i.expected))].filter((t) => needOf.has(t));
   const rows: TopicRow[] = topics.map((topic) => {
     const asking = all.filter((i) => i.expected.includes(topic));
     const evos = evolutions.filter((e) => topicOf.get(e.id) === topic);
-    if (evos.length > 1) mistakes.push(`« ${REQUEST_TOPICS[topic].label} » est coupé en ${evos.length} évolutions : ${evos.map((e) => `« ${e.title} »`).join(", ")}`);
+    if (evos.length > 1) mistakes.push(`« ${labelOf(topic)} » est coupé en ${evos.length} évolutions : ${evos.map((e) => `« ${e.title} »`).join(", ")}`);
     const lost = asking.filter((i) => !found.has(`${i.id}:${topic}`));
-    if (lost.length) mistakes.push(`« ${REQUEST_TOPICS[topic].label} » : demande non retrouvée dans ${lost.map((i) => i.id).join(", ")}`);
-    return { topic, label: REQUEST_TOPICS[topic].label, expected: asking.length, found: asking.length - lost.length, evolutions: evos.map((e) => e.title) };
+    if (lost.length) mistakes.push(`« ${labelOf(topic)} » : demande non retrouvée dans ${lost.map((i) => i.id).join(", ")}`);
+    return { topic, label: labelOf(topic), expected: asking.length, found: asking.length - lost.length, evolutions: evos.map((e) => e.title) };
   });
 
   return {
-    mode: resolved?.label ?? "règles (sans LLM)",
-    rulesVersion: ruleSet.version,
     feedbacks: all.length,
     expectedPairs: all.reduce((n, i) => n + i.expected.length, 0),
     foundPairs: found.size,
@@ -229,6 +270,5 @@ export async function evaluateAnalysis(modules: Module[], ruleSet: RuleSet, reso
     mistakes,
     inputTokens,
     outputTokens,
-    durationMs: Date.now() - started,
   };
 }

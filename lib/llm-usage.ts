@@ -12,6 +12,11 @@ import type { Database, Json } from "@/lib/supabase/database.types";
  *     generateText({ … }),
  *   );
  *
+ * It also handles the provider's rate limits (llm-rate-limit.ts): it waits
+ * before a call when the token window is nearly spent, and after a 429 it
+ * waits the delay asked for and retries. Each attempt is one row, so a
+ * rate-limited attempt shows in the Coûts tab as a failure.
+ *
  * withLlmScope re-labels the calls made inside it (an evaluation replays the
  * triage: its calls are "eval_triage", not "triage").
  *
@@ -21,6 +26,7 @@ import type { Database, Json } from "@/lib/supabase/database.types";
 
 export * from "./llm-usage-shared";
 import type { LlmCallContext, LlmCallRecord, LlmUsageKind } from "./llm-usage-shared";
+import { blockUntil, isInvalidGeneration, isTransient, MAX_RATE_LIMIT_RETRIES, MAX_WAIT_MS, noteRateLimit, rateLimitWaitMs, sleep, waitBeforeCall } from "./llm-rate-limit";
 
 const scope = new AsyncLocalStorage<{ usage: LlmUsageKind; metadata?: Record<string, Json> }>();
 
@@ -72,7 +78,7 @@ async function record(call: LlmCallRecord): Promise<void> {
 
 /* ---------- The decorator ---------- */
 
-type WithUsage = { usage: LanguageModelUsage };
+type WithUsage = { usage: LanguageModelUsage; response?: { headers?: Record<string, string> } };
 
 /** Error text worth keeping: short, no stack. */
 function describe(error: unknown): string {
@@ -82,34 +88,69 @@ function describe(error: unknown): string {
 
 export async function trackLlm<R extends WithUsage>(context: LlmCallContext, call: () => Promise<R>): Promise<R> {
   const outer = scope.getStore();
-  const started = Date.now();
-  const base = {
-    usage: outer?.usage ?? context.usage,
-    model: context.model,
-    startedAt: new Date(started).toISOString(),
-    metadata: { ...(outer && outer.usage !== context.usage ? { calledAs: context.usage } : {}), ...context.metadata, ...outer?.metadata },
-  };
   const save = (row: LlmCallRecord) =>
     record(row).catch((error) => console.error("[llm usage] call not recorded", error instanceof Error ? error.message : error));
 
-  try {
-    const result = await call();
-    const finished = Date.now();
-    await save({
-      ...base,
-      finishedAt: new Date(finished).toISOString(),
-      durationMs: finished - started,
-      inputTokens: result.usage.inputTokens ?? 0,
-      cachedInputTokens: result.usage.inputTokenDetails?.cacheReadTokens ?? 0,
-      outputTokens: result.usage.outputTokens ?? 0,
-      success: true,
-      error: null,
-    });
-    return result;
-  } catch (error) {
-    const finished = Date.now();
-    // A failed call may still have used tokens, but the SDK does not give them back: 0.
-    await save({ ...base, finishedAt: new Date(finished).toISOString(), durationMs: finished - started, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, success: false, error: describe(error) });
-    throw error;
+  let rateLimited = 0;
+  let transientRetried = false;
+  for (let attempt = 1; ; attempt++) {
+    const wait = waitBeforeCall(context.model, Date.now(), context.usage);
+    if (wait > 0) {
+      console.log(`[llm] ${context.model} : quota de tokens presque épuisé, attente ${Math.ceil(wait / 1000)} s`);
+      await sleep(wait);
+    }
+
+    const started = Date.now();
+    const base = {
+      usage: outer?.usage ?? context.usage,
+      model: context.model,
+      startedAt: new Date(started).toISOString(),
+      metadata: {
+        ...(outer && outer.usage !== context.usage ? { calledAs: context.usage } : {}),
+        ...context.metadata,
+        ...outer?.metadata,
+        ...(attempt > 1 ? { attempt } : {}),
+      },
+    };
+
+    try {
+      const result = await call();
+      const finished = Date.now();
+      const inputTokens = result.usage.inputTokens ?? 0;
+      const outputTokens = result.usage.outputTokens ?? 0;
+      noteRateLimit(context.model, result.response?.headers, inputTokens + outputTokens, Date.now(), context.usage);
+      await save({
+        ...base,
+        finishedAt: new Date(finished).toISOString(),
+        durationMs: finished - started,
+        inputTokens,
+        cachedInputTokens: result.usage.inputTokenDetails?.cacheReadTokens ?? 0,
+        outputTokens,
+        success: true,
+        error: null,
+      });
+      return result;
+    } catch (error) {
+      const finished = Date.now();
+      // A failed call may still have used tokens, but the SDK does not give them back: 0.
+      await save({ ...base, finishedAt: new Date(finished).toISOString(), durationMs: finished - started, inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, success: false, error: describe(error) });
+
+      const limitWait = rateLimitWaitMs(error);
+      if (limitWait !== null && rateLimited < MAX_RATE_LIMIT_RETRIES && limitWait <= MAX_WAIT_MS) {
+        rateLimited++;
+        // A small margin: the window must really be reset.
+        blockUntil(context.model, limitWait + 500);
+        console.log(`[llm] ${context.model} : quota de tokens atteint (limite de débit ou réponse vide), nouvel essai dans ${Math.ceil((limitWait + 500) / 1000)} s`);
+        continue;
+      }
+      // A server error, or an answer that breaks the schema: one more try (not more, it costs tokens).
+      if (limitWait === null && !transientRetried && (isTransient(error) || isInvalidGeneration(error))) {
+        transientRetried = true;
+        if (isInvalidGeneration(error)) console.log(`[llm] ${context.model} : réponse hors schéma, nouvel essai`);
+        await sleep(2000);
+        continue;
+      }
+      throw error;
+    }
   }
 }

@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { evaluateAnalysis } from "@/app/agent/_lib/analysis-eval";
+import { defaultGoldenDataset } from "@/app/agent/_lib/golden";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 
 describe("analysis evaluation", () => {
-  it("measures the rule-based grouping on the demo requests", async () => {
+  it("measures the keyword grouping on the demo requests: perfect, or a topic broke", async () => {
     const r = await evaluateAnalysis(mockModules, buildRuleSet("analysis", null, []), null);
-    expect(r.feedbacks).toBe(45);
-    expect(r.expectedPairs).toBe(48);
-    expect(r.topics).toBe(13);
-    // The rules were written on this data: they must stay perfect, or a topic broke.
+    expect(r.topics).toBe(defaultGoldenDataset().needs.length);
+    // The keyword rules were written on this data: they must stay perfect.
     expect(r.foundPairs).toBe(r.expectedPairs);
     expect(r.correctLinks).toBe(r.links);
     expect(r.splitTopics).toBe(0);

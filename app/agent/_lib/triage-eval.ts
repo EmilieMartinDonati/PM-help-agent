@@ -1,6 +1,6 @@
 import type { Module } from "@/app/configuration/_lib/types";
 import { heuristicTriage } from "@/app/issues/_lib/heuristic-triage";
-import { simulatedEmails, simulatedReviews, simulatedTickets, type ExpectedTriage } from "@/app/issues/_lib/simulated-data";
+import { defaultGoldenDataset, type GoldenBug, type GoldenDataset } from "./golden";
 import { TRIAGE_BATCH_SIZE, triageWithLlm } from "@/app/issues/_lib/triage-llm";
 import { decideTriage } from "@/app/issues/_lib/triage-rules";
 import type { TriageResult } from "@/app/issues/_lib/triage-schema";
@@ -9,7 +9,7 @@ import { instructionsBlock, matchingKeywords } from "./rules";
 import type { RuleSet } from "./types";
 
 /*
- * Measures the triage on the annotated demo feedbacks, with the rules in
+ * Measures the triage on the annotated feedbacks of the golden dataset, with the rules in
  * force. Used by the "Tester" button of the Agent tab and by
  * `npm run eval:triage`. Not server-only so the script can import it.
  */
@@ -30,14 +30,19 @@ export interface TriageEvalResult {
   durationMs: number;
 }
 
-const ITEMS = [
-  ...simulatedReviews.map((r) => ({ id: r.id, source: "trustpilot", subject: r.title, body: r.text, expected: r.expected })),
-  ...simulatedTickets.map((t) => ({ id: t.id, source: "gorgias", subject: t.subject, body: t.message, expected: t.expected })),
-  ...simulatedEmails.map((e) => ({ id: e.id, source: "email", subject: e.subject, body: e.text, expected: e.expected })),
-];
+interface Item {
+  id: string;
+  source: string;
+  subject: string | null;
+  body: string;
+  expected: { bug: GoldenBug | null; requests: string[] };
+}
+
+const itemsOf = (dataset: GoldenDataset): Item[] =>
+  dataset.feedbacks.map((f) => ({ id: f.id, source: f.source, subject: f.subject, body: f.body, expected: { bug: f.bug, requests: f.requests } }));
 
 /** What "critical" should be for this message, under the rules in force. */
-function expectedCritical(item: (typeof ITEMS)[number], expected: ExpectedTriage, modules: Module[], ruleSet: RuleSet): boolean {
+function expectedCritical(item: Item, expected: Item["expected"], modules: Module[], ruleSet: RuleSet): boolean {
   if (!expected.bug) return false;
   const settings = ruleSet.settings!;
   if (expected.bug.blocking || matchingKeywords(`${item.subject}\n${item.body}`, settings.blockingKeywords).length > 0) return true;
@@ -48,8 +53,9 @@ function expectedCritical(item: (typeof ITEMS)[number], expected: ExpectedTriage
   return (feature?.criticity ?? target.criticity) >= settings.criticalThreshold;
 }
 
-export async function evaluateTriage(modules: Module[], ruleSet: RuleSet, resolved: ResolvedModel | null): Promise<TriageEvalResult> {
+export async function evaluateTriage(modules: Module[], ruleSet: RuleSet, resolved: ResolvedModel | null, dataset: GoldenDataset = defaultGoldenDataset()): Promise<TriageEvalResult> {
   const started = Date.now();
+  const ITEMS = itemsOf(dataset);
   const settings = ruleSet.settings!;
   const results = new Map<string, TriageResult>();
   let inputTokens = 0;

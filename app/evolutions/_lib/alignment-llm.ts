@@ -59,7 +59,8 @@ export async function alignWithLlm(
       system: alignmentSystemPrompt(resolved.schemaInPrompt),
       prompt: [`Stratégie des six prochains mois :\n${strategy}`, `Évolutions (JSON) :\n${JSON.stringify(items)}`].join("\n\n"),
       temperature: 0,
-      maxRetries: 1,
+      // Retries (rate limits, server errors) are handled by trackLlm.
+      maxRetries: 0,
     }),
   );
   return { fits: output.evolutions, usage: { inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 } };

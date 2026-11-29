@@ -68,9 +68,6 @@ export default function TriageSettingsForm({ initial, modules }: TriageSettingsF
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-            {criticalFeatures} fonctionnalité{criticalFeatures > 1 ? "s" : ""} sur {featureCount} au-dessus du seuil : un bug sur l&apos;une d&apos;elles part dans #dev.
-          </p>
         </div>
       </div>
 

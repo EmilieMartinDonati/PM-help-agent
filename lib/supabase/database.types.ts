@@ -282,6 +282,12 @@ export type Database = {
           strategic_fit_reason: string | null;
           strategy_version: string | null;
           rice_signals: Json | null;
+          grouping_confidence: "high" | "medium" | "low" | null;
+          grouping_differences: string | null;
+          ai_rice_signals: Json | null;
+          ai_effort_size: "XS" | "S" | "M" | "L" | "XL" | null;
+          po_overrides: Json;
+          po_to_review: string[];
         };
         Insert: {
           id?: string;
@@ -305,6 +311,12 @@ export type Database = {
           strategic_fit_reason?: string | null;
           strategy_version?: string | null;
           rice_signals?: Json | null;
+          grouping_confidence?: "high" | "medium" | "low" | null;
+          grouping_differences?: string | null;
+          ai_rice_signals?: Json | null;
+          ai_effort_size?: "XS" | "S" | "M" | "L" | "XL" | null;
+          po_overrides?: Json;
+          po_to_review?: string[];
         };
         Update: {
           id?: string;
@@ -328,6 +340,12 @@ export type Database = {
           strategic_fit_reason?: string | null;
           strategy_version?: string | null;
           rice_signals?: Json | null;
+          grouping_confidence?: "high" | "medium" | "low" | null;
+          grouping_differences?: string | null;
+          ai_rice_signals?: Json | null;
+          ai_effort_size?: "XS" | "S" | "M" | "L" | "XL" | null;
+          po_overrides?: Json;
+          po_to_review?: string[];
         };
         Relationships: [
           { foreignKeyName: "evolutions_module_id_fkey"; columns: ["module_id"]; isOneToOne: false; referencedRelation: "modules"; referencedColumns: ["id"] },
@@ -340,6 +358,8 @@ export type Database = {
           evolution_id: string;
           feedback_id: string;
           quote: string;
+          clarity: "explicit" | "partial" | "solution_only" | null;
+          signals: Json | null;
           run_id: string | null;
           created_at: string;
         };
@@ -347,6 +367,8 @@ export type Database = {
           evolution_id: string;
           feedback_id: string;
           quote?: string;
+          clarity?: "explicit" | "partial" | "solution_only" | null;
+          signals?: Json | null;
           run_id?: string | null;
           created_at?: string;
         };
@@ -354,6 +376,8 @@ export type Database = {
           evolution_id?: string;
           feedback_id?: string;
           quote?: string;
+          clarity?: "explicit" | "partial" | "solution_only" | null;
+          signals?: Json | null;
           run_id?: string | null;
           created_at?: string;
         };
@@ -370,11 +394,13 @@ export type Database = {
           always_critical_module_ids: string[];
           blocking_keywords: string[];
           formula: Json | null;
+          story_format: Json | null;
           updated_at: string;
         };
         Insert: {
           scope: string;
           formula?: Json | null;
+          story_format?: Json | null;
           critical_threshold?: number | null;
           always_critical_module_ids?: string[];
           blocking_keywords?: string[];
@@ -383,6 +409,7 @@ export type Database = {
         Update: {
           scope?: string;
           formula?: Json | null;
+          story_format?: Json | null;
           critical_threshold?: number | null;
           always_critical_module_ids?: string[];
           blocking_keywords?: string[];
@@ -630,10 +657,156 @@ export type Database = {
         };
         Relationships: [];
       };
+      grouping_corrections: {
+        Row: {
+          id: string;
+          action: "split" | "merge";
+          before: Json;
+          after: Json;
+          recomputed: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          action: "split" | "merge";
+          before: Json;
+          after: Json;
+          recomputed?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          action?: "split" | "merge";
+          before?: Json;
+          after?: Json;
+          recomputed?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      rice_corrections: {
+        Row: {
+          id: string;
+          evolution_id: string;
+          field: "blocking" | "frequency" | "breadth" | "clarity" | "agreement" | "impact" | "confidence" | "effort" | "reach" | "alignment";
+          action: "edit" | "revert" | "keep" | "accept_ai" | "auto_cleared";
+          ai_value: string | null;
+          previous_value: string | null;
+          new_value: string | null;
+          ai_signals: Json | null;
+          ai_effort_size: string | null;
+          ai_rationale: string | null;
+          strategy: string | null;
+          feedback_ids: string[];
+          run_id: string | null;
+          model: string | null;
+          rules_version: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          evolution_id: string;
+          field: "blocking" | "frequency" | "breadth" | "clarity" | "agreement" | "impact" | "confidence" | "effort" | "reach" | "alignment";
+          action: "edit" | "revert" | "keep" | "accept_ai" | "auto_cleared";
+          ai_value?: string | null;
+          previous_value?: string | null;
+          new_value?: string | null;
+          ai_signals?: Json | null;
+          ai_effort_size?: string | null;
+          ai_rationale?: string | null;
+          strategy?: string | null;
+          feedback_ids?: string[];
+          run_id?: string | null;
+          model?: string | null;
+          rules_version?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          evolution_id?: string;
+          field?: "blocking" | "frequency" | "breadth" | "clarity" | "agreement" | "impact" | "confidence" | "effort" | "reach" | "alignment";
+          action?: "edit" | "revert" | "keep" | "accept_ai" | "auto_cleared";
+          ai_value?: string | null;
+          previous_value?: string | null;
+          new_value?: string | null;
+          ai_signals?: Json | null;
+          ai_effort_size?: string | null;
+          ai_rationale?: string | null;
+          strategy?: string | null;
+          feedback_ids?: string[];
+          run_id?: string | null;
+          model?: string | null;
+          rules_version?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          { foreignKeyName: "rice_corrections_evolution_id_fkey"; columns: ["evolution_id"]; isOneToOne: false; referencedRelation: "evolutions"; referencedColumns: ["id"] },
+          { foreignKeyName: "rice_corrections_run_id_fkey"; columns: ["run_id"]; isOneToOne: false; referencedRelation: "analysis_runs"; referencedColumns: ["id"] },
+        ];
+      };
+      analysis_evals: {
+        Row: {
+          id: string;
+          status: "running" | "succeeded" | "failed";
+          error: string | null;
+          version_key: string;
+          version_number: number;
+          fingerprint: Json;
+          mode: "llm" | "rules" | "replay";
+          replay_of: string | null;
+          runs: number;
+          result: Json | null;
+          answers: Json | null;
+          input_tokens: number;
+          output_tokens: number;
+          duration_ms: number | null;
+          created_at: string;
+          finished_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          status?: "running" | "succeeded" | "failed";
+          error?: string | null;
+          version_key: string;
+          version_number: number;
+          fingerprint: Json;
+          mode: "llm" | "rules" | "replay";
+          replay_of?: string | null;
+          runs: number;
+          result?: Json | null;
+          answers?: Json | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          duration_ms?: number | null;
+          created_at?: string;
+          finished_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          status?: "running" | "succeeded" | "failed";
+          error?: string | null;
+          version_key?: string;
+          version_number?: number;
+          fingerprint?: Json;
+          mode?: "llm" | "rules" | "replay";
+          replay_of?: string | null;
+          runs?: number;
+          result?: Json | null;
+          answers?: Json | null;
+          input_tokens?: number;
+          output_tokens?: number;
+          duration_ms?: number | null;
+          created_at?: string;
+          finished_at?: string | null;
+        };
+        Relationships: [
+          { foreignKeyName: "analysis_evals_replay_of_fkey"; columns: ["replay_of"]; isOneToOne: false; referencedRelation: "analysis_evals"; referencedColumns: ["id"] },
+        ];
+      };
       llm_calls: {
         Row: {
           id: string;
-          usage: "triage" | "analysis" | "alignment" | "user_stories" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
           model: string;
           started_at: string;
           finished_at: string;
@@ -648,7 +821,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          usage: "triage" | "analysis" | "alignment" | "user_stories" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
           model: string;
           started_at: string;
           finished_at: string;
@@ -663,7 +836,7 @@ export type Database = {
         };
         Update: {
           id?: string;
-          usage?: "triage" | "analysis" | "alignment" | "user_stories" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
+          usage?: "triage" | "analysis" | "grouping" | "rice" | "alignment" | "user_stories" | "user_stories_review" | "configuration" | "eval_triage" | "eval_analysis" | "eval_rice";
           model?: string;
           started_at?: string;
           finished_at?: string;
@@ -675,6 +848,102 @@ export type Database = {
           error?: string | null;
           metadata?: Json;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      golden_evolutions: {
+        Row: {
+          key: string;
+          label: string;
+          kind: "new_feature" | "improvement" | "already_exists";
+          feature: string | null;
+          blocking: "blocking" | "workaround" | "comfort" | "unknown";
+          frequency: "daily" | "weekly" | "monthly" | "occasional" | "unknown";
+          breadth: "team" | "individual" | "unknown";
+          clarity: "explicit" | "partial" | "solution_only";
+          effort_size: "XS" | "S" | "M" | "L" | "XL";
+          workaround_cost: "none" | "minutes" | "hours_weekly" | "external_or_errors";
+          business_stakes: "none" | "long_wait" | "churn_risk" | "deal_blocked";
+          expected_impact: number | null;
+          expected_confidence: number | null;
+          position: number;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          label: string;
+          kind: "new_feature" | "improvement" | "already_exists";
+          feature?: string | null;
+          blocking: "blocking" | "workaround" | "comfort" | "unknown";
+          frequency: "daily" | "weekly" | "monthly" | "occasional" | "unknown";
+          breadth: "team" | "individual" | "unknown";
+          clarity: "explicit" | "partial" | "solution_only";
+          effort_size: "XS" | "S" | "M" | "L" | "XL";
+          workaround_cost?: "none" | "minutes" | "hours_weekly" | "external_or_errors";
+          business_stakes?: "none" | "long_wait" | "churn_risk" | "deal_blocked";
+          expected_impact?: number | null;
+          expected_confidence?: number | null;
+          position?: number;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          label?: string;
+          kind?: "new_feature" | "improvement" | "already_exists";
+          feature?: string | null;
+          blocking?: "blocking" | "workaround" | "comfort" | "unknown";
+          frequency?: "daily" | "weekly" | "monthly" | "occasional" | "unknown";
+          breadth?: "team" | "individual" | "unknown";
+          clarity?: "explicit" | "partial" | "solution_only";
+          effort_size?: "XS" | "S" | "M" | "L" | "XL";
+          workaround_cost?: "none" | "minutes" | "hours_weekly" | "external_or_errors";
+          business_stakes?: "none" | "long_wait" | "churn_risk" | "deal_blocked";
+          expected_impact?: number | null;
+          expected_confidence?: number | null;
+          position?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      golden_feedbacks: {
+        Row: {
+          id: string;
+          source: "trustpilot" | "gorgias" | "email";
+          author_name: string;
+          author_email: string | null;
+          subject: string | null;
+          body: string;
+          rating: number | null;
+          expected_bug: Json | null;
+          expected_requests: string[];
+          position: number;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          source: "trustpilot" | "gorgias" | "email";
+          author_name?: string;
+          author_email?: string | null;
+          subject?: string | null;
+          body: string;
+          rating?: number | null;
+          expected_bug?: Json | null;
+          expected_requests?: string[];
+          position?: number;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          source?: "trustpilot" | "gorgias" | "email";
+          author_name?: string;
+          author_email?: string | null;
+          subject?: string | null;
+          body?: string;
+          rating?: number | null;
+          expected_bug?: Json | null;
+          expected_requests?: string[];
+          position?: number;
+          updated_at?: string;
         };
         Relationships: [];
       };

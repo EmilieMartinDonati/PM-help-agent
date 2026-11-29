@@ -3,22 +3,24 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { DevModeToggle } from "./dev-mode";
+import { DevModeToggle, useDevMode } from "./dev-mode";
 
 /** Pages that have test tools. */
-const DEV_MODE_PAGES = ["/configuration", "/issues", "/agent"];
+const DEV_MODE_PAGES = ["/configuration", "/issues", "/agent", "/quality"];
 
 const NAV_ITEMS = [
-  { label: "Configuration", href: "/configuration" },
-  { label: "Issues", href: "/issues" },
+  { label: "Mon App", href: "/configuration" },
+  { label: "Feedbacks", href: "/issues" },
   { label: "Évolutions", href: "/evolutions" },
   { label: "User stories", href: "/user-stories" },
   { label: "Agent", href: "/agent" },
   { label: "Coûts", href: "/costs" },
+  { label: "Qualité", href: "/quality", dev: true },
 ] as const;
 
 export default function Header() {
   const pathname = usePathname();
+  const [devMode] = useDevMode();
   const [isConnected, setIsConnected] = useState(false);
 
   return (
@@ -35,7 +37,7 @@ export default function Header() {
           </Link>
         )}
         <ul className="flex h-14 items-center gap-6">
-          {NAV_ITEMS.map(({ label, href }) => {
+          {NAV_ITEMS.filter((item) => !("dev" in item) || devMode || pathname.startsWith(item.href)).map(({ label, href }) => {
             const isActive =
               pathname === href || pathname.startsWith(`${href}/`);
             return (

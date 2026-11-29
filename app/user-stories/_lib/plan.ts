@@ -1,6 +1,7 @@
 import type { Persona } from "@/app/configuration/_lib/personas";
 import { EFFORT_SCALE } from "@/app/evolutions/_lib/rice";
 import type { StoriesOutput } from "./story-llm";
+import { DEFAULT_STORY_FORMAT, type StoryFormat, type StorySection } from "./story-format";
 import type { UserStory } from "./types";
 
 /* Pure: from the model's answer to the text of each story. */
@@ -29,8 +30,11 @@ export function complexityLabel(effortWeeks: number): string {
 export type NewStory = Pick<UserStory, "personaId" | "personaName" | "body" | "hypothesis" | "position">;
 
 /** One evolution, one need, one story. A list so an evolution can still hold several (edited or older ones). */
-export function cleanStories(output: StoriesOutput, context: { personas: Persona[]; effortWeeks: number }): NewStory[] {
-  const list = (items: string[], max = 5) => [...new Set(items.map((q) => clip(q, 300)).filter(Boolean))].slice(0, max);
+export function cleanStories(output: StoriesOutput, context: { personas: Persona[]; effortWeeks: number; format?: StoryFormat }): NewStory[] {
+  const format = context.format ?? DEFAULT_STORY_FORMAT;
+  const on = (section: StorySection) => format.sections[section];
+  const list = (items: string[] | undefined, max = 5, length = 300) => [...new Set((items ?? []).map((q) => sentence(clip(q, length))).filter(Boolean))].slice(0, max);
+  const bullets = (items: string[]) => items.map((c) => `- ${c.replace(/^./, (x) => x.toUpperCase())}.`).join("\n");
   const questions = list(output.questions);
   const otherNeeds = list(output.otherNeeds, 3);
   const toDig = output.toDig && questions.length > 0;
@@ -39,14 +43,28 @@ export function cleanStories(output: StoriesOutput, context: { personas: Persona
   const personaName = persona?.name ?? clip(item.personaName, 80);
   const need = sentence(item.need).replace(/^(je veux pouvoir|je veux|pouvoir)\s+/i, "");
   if (!personaName || !need) return [];
-  const benefit = sentence(item.benefit).replace(/^afin de\s+/i, "");
+  // "afin de pour suivre…": the model sometimes starts the benefit with its own link word.
+  const benefit = sentence(item.benefit).replace(/^(afin\s+(de\s+|d'|d’)|pour\s+)/i, "").trim();
   const development = clip(item.development).replace(/^(à cet effet,?\s*)?(il faut\s+)?/i, "");
-  const criteria = [...new Set(item.acceptanceCriteria.map((c) => sentence(c)).filter(Boolean))].slice(0, MAX_CRITERIA);
+  const criteria = list(item.acceptanceCriteria, MAX_CRITERIA, 600);
+  const inScope = list(item.inScope);
+  const outOfScope = list(item.outOfScope);
+  const nonFunctional = list(item.nonFunctional, 4);
+  const successMetrics = list(item.successMetrics, 4);
+  const openQuestions = list(item.openQuestions, 4);
+  const contextText = clip(item.context ?? "");
   const lines = [
     `En tant que ${personaName}, je veux pouvoir ${need}${benefit ? `, afin de ${benefit}` : ""}.`,
+    on("context") && contextText ? `\nContexte : ${contextText.replace(/^contexte\s*:\s*/i, "")}` : "",
     development ? `\nÀ cet effet : ${development.replace(/^./, (c) => c.toLowerCase())}` : "",
-    criteria.length ? `\nCritères d'acceptation :\n${criteria.map((c) => `- ${c.replace(/^./, (x) => x.toUpperCase())}.`).join("\n")}` : "",
+    on("scope") && (inScope.length || outOfScope.length)
+      ? `\nPérimètre :${inScope.length ? `\n- Inclus : ${inScope.join(", ")}.` : ""}${outOfScope.length ? `\n- Hors périmètre : ${outOfScope.join(", ")}.` : ""}`
+      : "",
+    on("acceptance") && criteria.length ? `\nCritères d'acceptation :\n${bullets(criteria)}` : "",
+    on("nonFunctional") && nonFunctional.length ? `\nExigences non fonctionnelles :\n${bullets(nonFunctional)}` : "",
+    on("successMetrics") && successMetrics.length ? `\nMesure du succès :\n${bullets(successMetrics)}` : "",
     `\nComplexité : ${complexityLabel(context.effortWeeks)}`,
+    on("openQuestions") && openQuestions.length ? `\nQuestions ouvertes :\n${openQuestions.map((q) => `- ${q}`).join("\n")}` : "",
     toDig ? `\nÀ creuser avec les clients :\n${questions.map((q) => `- ${q}`).join("\n")}` : "",
     otherNeeds.length ? `\nAutres besoins repérés dans les demandes, à traiter à part :\n${otherNeeds.map((n) => `- ${n}`).join("\n")}` : "",
   ];
@@ -68,6 +86,12 @@ export function heuristicStories(evolution: { title: string; problem: string; su
           "Étant donné un utilisateur sans les droits nécessaires, quand il essaie d'y accéder, alors l'action lui est refusée avec un message clair",
           "Étant donné une erreur pendant l'opération, quand elle se produit, alors aucune donnée n'est perdue et l'utilisateur est prévenu",
         ],
+        context: evolution.problem,
+        inScope: [],
+        outOfScope: [],
+        nonFunctional: [],
+        successMetrics: [],
+        openQuestions: [],
     },
     otherNeeds: [],
     toDig: false,

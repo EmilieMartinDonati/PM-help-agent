@@ -1,18 +1,45 @@
 import type { Module } from "@/app/configuration/_lib/types";
-import type { AnalysisEvolution } from "./analysis-schema";
+import { IMPACT_OF_LEVEL, type AnalysisEvolution, type GroupingConfidence } from "./analysis-schema";
 import { effortFromSize } from "./rice";
-import { confidenceFromSignals, impactFromSignals, type RiceSignals } from "./rice-signals";
+import { clarityOf, combineRequestSignals, confidenceFromSignals, impactFromSignals, legacySignals, type Clarity, type RequestSignals, type RiceSignals } from "./rice-signals";
+import type { EffortSize } from "./corrections";
 import type { NewEvolution } from "./store";
 import type { EvolutionKind, Rice } from "./types";
 
 export interface PlanSource {
   feedbackId: string;
   quote: string;
+  /** Clarity of this request, judged alone by the RICE call. null = not given. */
+  clarity: Clarity | null;
+  /** Severity, workaround cost, frequency, audience, business stakes of this request. null = not given. */
+  signals: RequestSignals | null;
+}
+
+/** What an analysis proposes for an existing evolution that receives new requests. */
+export interface EvolutionProposal {
+  rice: Omit<Rice, "reach">;
+  /** The AI's signals and effort size; the store applies the PO's corrections on top. */
+  signals: RiceSignals;
+  effortSize: EffortSize;
+  /** Distinct companies with the new sources, for the confidence once corrections are applied. */
+  companies: number;
+  /** The LLM's own overall impact: a control, not stored yet (measured by eval:rice). */
+  llmImpact: number;
+  riceRationale: string;
+  summary: string | null;
+  groupingConfidence: GroupingConfidence;
+  groupingDifferences: string | null;
+}
+
+const CONFIDENCE_ORDER: GroupingConfidence[] = ["low", "medium", "high"];
+/** Two answers merged: the least confident one wins, the PO must check. */
+export function lowestConfidence(a: GroupingConfidence, b: GroupingConfidence): GroupingConfidence {
+  return CONFIDENCE_ORDER[Math.min(CONFIDENCE_ORDER.indexOf(a), CONFIDENCE_ORDER.indexOf(b))] ?? "low";
 }
 
 export interface AnalysisPlan {
   creates: { evolution: NewEvolution; sources: PlanSource[] }[];
-  updates: { id: string; proposal: { rice: Omit<Rice, "reach">; signals: RiceSignals; riceRationale: string; summary: string | null }; sources: PlanSource[] }[];
+  updates: { id: string; proposal: EvolutionProposal; sources: PlanSource[] }[];
   /** Pending requests the model attached to nothing: marked analyzed anyway, so they don't loop. */
   unassigned: string[];
 }
@@ -35,6 +62,10 @@ export function planAnalysis(
     companyOf?: Record<string, string>;
     /** Companies already behind each existing evolution. */
     existingCompanies?: Record<string, string[]>;
+    /** Clarity of the requests already behind each existing evolution (null = older analysis). */
+    existingClarities?: Record<string, (Clarity | null)[]>;
+    /** Signals of the requests already behind each existing evolution (null = older analysis). */
+    existingRequestSignals?: Record<string, (RequestSignals | null)[]>;
   },
 ): AnalysisPlan {
   const pending = new Set(context.pendingIds);
@@ -49,28 +80,27 @@ export function planAnalysis(
     const seen = new Set<string>();
     const sources = item.sources
       .filter((s) => pending.has(s.feedbackId) && !seen.has(s.feedbackId) && seen.add(s.feedbackId))
-      .map((s) => ({ feedbackId: s.feedbackId, quote: cleanQuote(s.quote, context.bodies[s.feedbackId]) }));
+      .map((s) => ({ feedbackId: s.feedbackId, quote: cleanQuote(s.quote, context.bodies[s.feedbackId]), clarity: s.clarity ?? null, signals: s.signals ?? null }));
     if (sources.length === 0) continue;
     sources.forEach((s) => assigned.add(s.feedbackId));
 
     // Impact and confidence come from the signals, computed here, never from the model.
-    const signals: RiceSignals = { blocking: item.blocking, frequency: item.frequency, breadth: item.breadth, clarity: item.clarity, agreement: item.agreement };
-    const existingId = item.existingEvolutionId && existing.has(item.existingEvolutionId) ? item.existingEvolutionId : null;
-    const companies = new Set([
-      ...(existingId ? (context.existingCompanies?.[existingId] ?? []) : []),
-      ...sources.map((s) => context.companyOf?.[s.feedbackId] ?? `feedback:${s.feedbackId}`),
-    ]).size;
-    const rice = {
-      impact: impactFromSignals(signals),
-      confidence: confidenceFromSignals(signals, companies),
-      effort: effortFromSize(item.effortSize),
-    };
+    // The signals come from all the requests (old and new): set once merged (finalize below).
+    const signals: RiceSignals = { blocking: "unknown", frequency: "unknown", breadth: "unknown", clarity: "partial", agreement: item.agreement };
+    const rice = { impact: 0, confidence: 0, effort: effortFromSize(item.effortSize) };
 
     if (item.existingEvolutionId && existing.has(item.existingEvolutionId)) {
       const current = updatesById.get(item.existingEvolutionId);
-      if (current) current.sources.push(...sources.filter((s) => !current.sources.some((c) => c.feedbackId === s.feedbackId)));
-      else {
-        const update = { id: item.existingEvolutionId, proposal: { rice, signals, riceRationale: item.rationale.trim(), summary: item.summary.trim() || null }, sources };
+      if (current) {
+        current.sources.push(...sources.filter((s) => !current.sources.some((c) => c.feedbackId === s.feedbackId)));
+        current.proposal.groupingConfidence = lowestConfidence(current.proposal.groupingConfidence, item.groupingConfidence);
+        current.proposal.groupingDifferences ??= item.groupingDifferences;
+      } else {
+        const update = {
+          id: item.existingEvolutionId,
+          proposal: { rice, signals, effortSize: item.effortSize, companies: 0, llmImpact: IMPACT_OF_LEVEL[item.overallImpact] ?? 1, riceRationale: item.rationale.trim(), summary: item.summary.trim() || null, groupingConfidence: item.groupingConfidence, groupingDifferences: item.groupingDifferences },
+          sources,
+        };
         updatesById.set(item.existingEvolutionId, update);
         plan.updates.push(update);
       }
@@ -83,6 +113,8 @@ export function planAnalysis(
     const sameTitle = createsByTitle.get(key);
     if (sameTitle) {
       sameTitle.sources.push(...sources.filter((s) => !sameTitle.sources.some((c) => c.feedbackId === s.feedbackId)));
+      sameTitle.evolution.groupingConfidence = lowestConfidence(sameTitle.evolution.groupingConfidence, item.groupingConfidence);
+      sameTitle.evolution.groupingDifferences ??= item.groupingDifferences;
       continue;
     }
 
@@ -102,13 +134,34 @@ export function planAnalysis(
         featureId,
         rice,
         signals,
+        effortSize: item.effortSize,
+        llmImpact: IMPACT_OF_LEVEL[item.overallImpact] ?? 1,
         riceRationale: item.rationale.trim(),
+        groupingConfidence: item.groupingConfidence,
+        groupingDifferences: item.groupingDifferences,
       } satisfies NewEvolution,
       sources,
     };
     createsByTitle.set(key, create);
     plan.creates.push(create);
   }
+
+  // Each signal combines the requests of the evolution (old and new): clarity = the best one, the
+  // others as in combineRequestSignals. Then impact and confidence, with the distinct companies.
+  const finalize = (target: { signals: RiceSignals; rice: Omit<Rice, "reach">; companies?: number }, sources: PlanSource[], existingId: string | null) => {
+    const details = combineRequestSignals([...(existingId ? (context.existingRequestSignals?.[existingId] ?? []) : []), ...sources.map((s) => s.signals)]);
+    Object.assign(target.signals, legacySignals(details), { details });
+    target.signals.clarity = clarityOf([...(existingId ? (context.existingClarities?.[existingId] ?? []) : []), ...sources.map((s) => s.clarity)]);
+    target.rice.impact = impactFromSignals(target.signals);
+    const companies = new Set([
+      ...(existingId ? (context.existingCompanies?.[existingId] ?? []) : []),
+      ...sources.map((s) => context.companyOf?.[s.feedbackId] ?? `feedback:${s.feedbackId}`),
+    ]).size;
+    target.rice.confidence = confidenceFromSignals(target.signals, companies);
+    if ("companies" in target) target.companies = companies;
+  };
+  for (const create of plan.creates) finalize(create.evolution, create.sources, null);
+  for (const update of plan.updates) finalize(update.proposal, update.sources, update.id);
 
   plan.unassigned = context.pendingIds.filter((id) => !assigned.has(id));
   return plan;

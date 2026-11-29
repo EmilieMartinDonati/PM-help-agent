@@ -40,7 +40,8 @@ export async function runLlmAgent({ transcript, modules, today }: AgentInput): P
         system,
         prompt: `Modules existants (JSON) :\n${JSON.stringify(catalog)}\n\nMessage du product owner :\n"""${transcript}"""`,
         temperature: 0.2,
-        maxRetries: 1,
+        // Retries (rate limits, server errors) are handled by trackLlm.
+      maxRetries: 0,
       }),
     );
 

@@ -8,7 +8,7 @@ import { triageOutputSchema, type TriageResult } from "./triage-schema";
 /*
  * One LLM call triages a whole batch of feedbacks: the system prompt and the
  * catalog are sent once per batch rather than once per message.
- * Not server-only so scripts/eval-triage.mts can run it on the demo data.
+ * Not server-only so scripts/evals/eval-triage.mts can run it on the demo data.
  */
 
 export const TRIAGE_BATCH_SIZE = 20;
@@ -79,7 +79,8 @@ export async function triageWithLlm(
       system,
       prompt: `Catalogue des modules et fonctionnalités (JSON) :\n${JSON.stringify(catalogFor(modules))}\n\nFeedbacks à trier (JSON) :\n${JSON.stringify(items)}`,
       temperature: 0,
-      maxRetries: 1,
+      // Retries (rate limits, server errors) are handled by trackLlm.
+      maxRetries: 0,
     }),
   );
 

@@ -1,43 +1,46 @@
 import type { Module } from "@/app/configuration/_lib/types";
 import { effortFromSize } from "@/app/evolutions/_lib/rice";
-import { confidenceFromSignals, impactFromSignals, type RiceSignals } from "@/app/evolutions/_lib/rice-signals";
-import { GOLDEN_RICE, REQUEST_TOPICS, type RequestTopic } from "@/app/issues/_lib/simulated-data";
-import type { ResolvedModel } from "@/lib/llm";
+import type { RiceSignals } from "@/app/evolutions/_lib/rice-signals";
+import { defaultGoldenDataset, type GoldenDataset, type GoldenNeed } from "./golden";
+import { analysisModelsLabel, type AnalysisModels } from "@/lib/llm";
 import { simulateAnalysis } from "./analysis-eval";
 import type { RuleSet } from "./types";
 
 /*
- * Impact, confidence and effort against the golden dataset (GOLDEN_RICE),
+ * Impact, confidence and effort against the golden dataset (golden.ts),
  * over several runs of the same analysis: how far from the reference, and how
  * stable the model is. Not server-only so the script can import it.
  */
 
 export * from "./rice-eval-shared";
-import { RICE_FIELDS, SIGNAL_FIELDS, stepOf, type FieldSummary, type RiceEvalResult, type RiceField, type SignalField, type TopicRice } from "./rice-eval-shared";
+import { MEASURED_FIELDS, SIGNAL_FIELDS, stepOf, type FieldSummary, type MeasuredField, type RiceEvalResult, type SignalField, type TopicRice } from "./rice-eval-shared";
 
-export function goldenFor(topic: RequestTopic, companies: number): TopicRice["golden"] {
-  const g = GOLDEN_RICE[topic];
+/** The reference values of a need: its expected impact and confidence as kept, the effort of its size. */
+export function goldenFor(g: GoldenNeed): TopicRice["golden"] {
   return {
-    impact: impactFromSignals(g),
-    confidence: confidenceFromSignals({ clarity: g.clarity, agreement: "same" }, companies),
+    impact: g.expectedImpact,
+    confidence: g.expectedConfidence,
     effort: effortFromSize(g.effortSize),
     signals: { blocking: g.blocking, frequency: g.frequency, breadth: g.breadth, clarity: g.clarity },
   };
 }
 
 export function summarize(topics: TopicRice[]): Pick<RiceEvalResult, "fields" | "signals"> {
-  const fields = {} as Record<RiceField, FieldSummary>;
-  for (const field of RICE_FIELDS) {
+  const fields = {} as Record<MeasuredField, FieldSummary>;
+  for (const field of MEASURED_FIELDS) {
+    // The LLM's direct impact is compared with the same reference as the computed one.
+    const goldenField = field === "impactLlm" ? "impact" : field;
     let measured = 0, missing = 0, exact = 0, withinOne = 0, steps = 0;
     const stabilities: number[] = [];
     for (const t of topics) {
-      const values = t.values[field].filter((v): v is number => v !== null);
-      missing += t.values[field].length - values.length;
+      const all = t.values[field] ?? [];
+      const values = all.filter((v): v is number => v !== null);
+      missing += all.length - values.length;
       if (values.length === 0) continue;
       const counts = new Map<number, number>();
       for (const v of values) {
         measured++;
-        const d = Math.abs(stepOf(field, v) - stepOf(field, t.golden[field]));
+        const d = Math.abs(stepOf(field, v) - stepOf(field, t.golden[goldenField]));
         if (d === 0) exact++;
         if (d <= 1) withinOne++;
         steps += d;
@@ -62,22 +65,28 @@ export function summarize(topics: TopicRice[]): Pick<RiceEvalResult, "fields" | 
   return { fields, signals };
 }
 
-export async function evaluateRice(modules: Module[], ruleSet: RuleSet, resolved: ResolvedModel | null, runs: number, onRun?: (run: number) => void): Promise<RiceEvalResult> {
+export async function evaluateRice(
+  modules: Module[],
+  ruleSet: RuleSet,
+  models: AnalysisModels | null,
+  runs: number,
+  onRun?: (run: number) => void,
+  dataset: GoldenDataset = defaultGoldenDataset(),
+): Promise<RiceEvalResult> {
   const started = Date.now();
-  const topicKeys = Object.keys(REQUEST_TOPICS) as RequestTopic[];
-  const topics = new Map<RequestTopic, TopicRice>();
+  const topics = new Map<string, TopicRice>();
   let inputTokens = 0;
   let outputTokens = 0;
 
   for (let run = 0; run < runs; run++) {
     onRun?.(run + 1);
-    const sim = await simulateAnalysis(modules, ruleSet, resolved);
+    const sim = await simulateAnalysis(modules, ruleSet, models, dataset);
     inputTokens += sim.inputTokens;
     outputTokens += sim.outputTokens;
-    for (const topic of topicKeys) {
+    for (const need of dataset.needs) {
+      const topic = need.key;
       if (!topics.has(topic)) {
-        const companies = new Set(sim.all.filter((i) => i.expected.includes(topic)).map((i) => i.company)).size;
-        topics.set(topic, { topic, label: REQUEST_TOPICS[topic].label, golden: goldenFor(topic, companies), values: { impact: [], confidence: [], effort: [] }, signals: [] });
+        topics.set(topic, { topic, label: need.label, golden: goldenFor(need), values: { impact: [], confidence: [], effort: [], impactLlm: [] }, signals: [] });
       }
       const row = topics.get(topic)!;
       // The evolution about this topic with the most requests.
@@ -85,6 +94,7 @@ export async function evaluateRice(modules: Module[], ruleSet: RuleSet, resolved
       row.values.impact.push(evolution?.rice.impact ?? null);
       row.values.confidence.push(evolution?.rice.confidence ?? null);
       row.values.effort.push(evolution?.rice.effort ?? null);
+      row.values.impactLlm!.push(evolution?.llmImpact ?? null);
       const s: RiceSignals | undefined = evolution?.signals;
       row.signals.push(s ? { blocking: s.blocking, frequency: s.frequency, breadth: s.breadth, clarity: s.clarity } : null);
     }
@@ -92,7 +102,7 @@ export async function evaluateRice(modules: Module[], ruleSet: RuleSet, resolved
 
   const list = [...topics.values()].filter((t) => t.values.impact.length > 0);
   return {
-    model: resolved?.label ?? "règles (sans LLM)",
+    model: analysisModelsLabel(models) ?? "règles (sans LLM)",
     runs,
     durationMs: Date.now() - started,
     inputTokens,

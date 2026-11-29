@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { defaultGoldenDataset } from "@/app/agent/_lib/golden";
 import { buildRuleSet } from "@/app/agent/_lib/rules";
 import { evaluateRice, summarize } from "@/app/agent/_lib/rice-eval";
 import { mockModules } from "@/app/configuration/_lib/mock-modules";
 
 describe("RICE evaluation", () => {
-  it("the rule-based analysis matches the golden data and is stable", async () => {
+  // Without an LLM, each request gets the reference signals of its need: the whole chain
+  // (per-request signals → combination → impact, confidence, effort) must give back the reference.
+  it("gives back the reference values when fed the reference signals", async () => {
     const r = await evaluateRice(mockModules, buildRuleSet("analysis", null, []), null, 2);
-    expect(r.topics).toHaveLength(13);
+    expect(r.topics).toHaveLength(defaultGoldenDataset().needs.length);
     expect(r.fields.impact.exact).toBe(1);
     expect(r.fields.effort.exact).toBe(1);
     expect(r.fields.impact.stability).toBe(1);

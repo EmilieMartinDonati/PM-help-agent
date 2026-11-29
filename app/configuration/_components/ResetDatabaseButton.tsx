@@ -2,12 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { resetDatabaseAction } from "../reset-actions";
 
 const GROUPS = [
   { key: "data", label: "Feedbacks, évolutions et user stories", hint: "Les emails déjà reçus ne seront pas réimportés : seuls les nouveaux arrivent." },
   { key: "configuration", label: "Configuration", hint: "Modules, fonctionnalités, personas, stratégie et clients premium." },
   { key: "rules", label: "Règles de l'agent", hint: "Réglages du tri, formule de priorisation, consignes : retour aux valeurs par défaut." },
+  { key: "evaluations", label: "Évaluations", hint: "Toutes les versions évaluées (Qualité → Évaluations) et les réponses du modèle enregistrées pour les rejouer. Le jeu de référence est gardé." },
+  { key: "costs", label: "Traces des coûts", hint: "Tous les appels LLM enregistrés : l'onglet Coûts repart de zéro." },
 ] as const;
 
 const CONFIRM_WORD = "VIDER";
@@ -49,7 +52,9 @@ export default function ResetDatabaseButton() {
       >
         Vider la base
       </button>
-      {open && (
+      {/* Rendered in <body>: the button sits in a translated container, which would trap a fixed overlay. */}
+      {open &&
+        createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !pending && setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-labelledby="reset-title" onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-zinc-950">
             <h2 id="reset-title" className="text-lg font-semibold">
@@ -93,8 +98,9 @@ export default function ResetDatabaseButton() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </>
   );
 }

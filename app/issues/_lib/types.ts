@@ -46,6 +46,32 @@ export interface Feedback {
 
 export type BugStatus = "new" | "acknowledged" | "resolved";
 
+/** The tabs of the Issues inbox, in this order. A feedback can be both a request and a bug. */
+export const FEEDBACK_CATEGORIES = ["requests", "bugs", "critical", "other"] as const;
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
+
+export const CATEGORY_LABELS: Record<FeedbackCategory, string> = { requests: "Demandes", bugs: "Bugs", critical: "Bugs critiques", other: "Autres" };
+
+type Classified = Pick<Feedback, "isBug" | "isFeatureRequest" | "isCritical" | "analyzed">;
+
+/**
+ * Demandes: feature requests (pending = not yet grouped into an evolution).
+ * Bugs: the bugs that are not critical. Bugs critiques: the ones alerted in
+ * #dev. Autres: neither (thanks, questions… and not yet triaged).
+ */
+export function inCategory(f: Classified, category: FeedbackCategory, pending = false): boolean {
+  switch (category) {
+    case "requests":
+      return f.isFeatureRequest && (!pending || !f.analyzed);
+    case "bugs":
+      return f.isBug && !f.isCritical;
+    case "critical":
+      return f.isCritical;
+    case "other":
+      return !f.isBug && !f.isFeatureRequest;
+  }
+}
+
 /** What a channel adapter produces before storage. */
 export interface NewFeedback {
   source: FeedbackSource;

@@ -1,16 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { z } from "zod";
 import { getModules } from "@/app/configuration/_lib/repository";
-import { resolveModel } from "@/lib/llm";
+import { resolveAnalysisModels, resolveModel } from "@/lib/llm";
 import { withLlmScope } from "@/lib/llm-usage";
 import { MAX_RULE_LENGTH } from "./_lib/rules";
-import { createRule, deleteRule, getRuleSet, RuleLimitError, saveFormula, saveTriageSettings, updateRule } from "./_lib/store";
+import { createRule, deleteRule, getRuleSet, RuleLimitError, saveFormula, saveStoryFormat, saveTriageSettings, updateRule } from "./_lib/store";
+import { MAX_EXAMPLE_LENGTH, MAX_EXAMPLES, STORY_SECTIONS } from "@/app/user-stories/_lib/story-format";
 import { evaluateAnalysis, type AnalysisEvalResult } from "./_lib/analysis-eval";
-import { createEvalRun, finishEvalRun, listEvalRuns } from "./_lib/eval-store";
-import { evaluateRice } from "./_lib/rice-eval";
+import { getGoldenDataset } from "./_lib/golden-store";
 import { evaluateTriage, type TriageEvalResult } from "./_lib/triage-eval";
 
 /*
@@ -44,6 +43,24 @@ export async function saveFormulaAction(input: unknown): Promise<Result> {
   try {
     await saveFormula(parsed.data);
     revalidatePath("/evolutions");
+    return done();
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+const storyFormatInput = z.object({
+  sections: z.object(Object.fromEntries(STORY_SECTIONS.map((section) => [section, z.boolean()]))),
+  examples: z.array(z.object({ title: z.string().max(120), body: z.string().max(MAX_EXAMPLE_LENGTH) })).max(MAX_EXAMPLES),
+  review: z.boolean(),
+});
+
+/** The team's format of the user stories: sections, exemplary stories, proofreading. */
+export async function saveStoryFormatAction(input: unknown): Promise<Result> {
+  const parsed = storyFormatInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Format invalide (trois exemples au plus, 4 000 caractères chacun)." };
+  try {
+    await saveStoryFormat(parsed.data);
     return done();
   } catch (error) {
     return failed(error);
@@ -107,8 +124,8 @@ export async function removeRule(id: string): Promise<Result> {
 /** Runs the triage on the 68 annotated demo feedbacks with the rules in force. Costs LLM tokens. */
 export async function testTriageRules(): Promise<{ ok: true; result: TriageEvalResult } | { ok: false; error: string }> {
   try {
-    const [{ modules }, ruleSet] = await Promise.all([getModules(), getRuleSet("triage")]);
-    return { ok: true, result: await withLlmScope("eval_triage", () => evaluateTriage(modules, ruleSet, resolveModel())) };
+    const [{ modules }, ruleSet, dataset] = await Promise.all([getModules(), getRuleSet("triage"), getGoldenDataset()]);
+    return { ok: true, result: await withLlmScope("eval_triage", () => evaluateTriage(modules, ruleSet, resolveModel(), dataset)) };
   } catch (error) {
     console.error("[agent rules] test failed", error);
     return { ok: false, error: "Le test a échoué (modèle indisponible ?). Réessayez." };
@@ -118,29 +135,11 @@ export async function testTriageRules(): Promise<{ ok: true; result: TriageEvalR
 /** Runs the grouping on the annotated demo requests with the instructions in force. Costs LLM tokens. */
 export async function testAnalysisRules(): Promise<{ ok: true; result: AnalysisEvalResult } | { ok: false; error: string }> {
   try {
-    const [{ modules }, ruleSet] = await Promise.all([getModules(), getRuleSet("analysis")]);
-    return { ok: true, result: await withLlmScope("eval_analysis", () => evaluateAnalysis(modules, ruleSet, resolveModel())) };
+    const [{ modules }, ruleSet, dataset] = await Promise.all([getModules(), getRuleSet("analysis"), getGoldenDataset()]);
+    return { ok: true, result: await withLlmScope("eval_analysis", () => evaluateAnalysis(modules, ruleSet, resolveAnalysisModels(), dataset)) };
   } catch (error) {
     console.error("[agent rules] analysis test failed", error);
     return { ok: false, error: "Le test a échoué (modèle indisponible ?). Réessayez." };
   }
 }
 
-/** Runs the RICE evaluation N times in the background (several LLM calls per run). */
-export async function startRiceEval(runs: number): Promise<{ ok: true } | { ok: false; error: string }> {
-  const count = Math.max(1, Math.min(10, Math.round(runs)));
-  if ((await listEvalRuns(1))[0]?.status === "running") return { ok: false, error: "Une évaluation est déjà en cours." };
-  const resolved = resolveModel();
-  const id = await createEvalRun(count, resolved?.label ?? "règles (sans LLM)");
-  after(async () => {
-    try {
-      const [{ modules }, ruleSet] = await Promise.all([getModules(), getRuleSet("analysis")]);
-      await finishEvalRun(id, { result: await withLlmScope("eval_rice", () => evaluateRice(modules, ruleSet, resolved, count), { evalRunId: id }) });
-    } catch (error) {
-      console.error("[rice eval] failed", error);
-      await finishEvalRun(id, { error: "L'évaluation a échoué (modèle indisponible ou quota atteint ?)." }).catch(() => {});
-    }
-  });
-  revalidatePath("/agent/quality");
-  return { ok: true };
-}

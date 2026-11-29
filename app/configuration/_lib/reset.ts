@@ -13,6 +13,8 @@ export const RESET_GROUPS = {
     tables: [
       ["user_stories", "id"],
       ["story_briefs", "evolution_id"],
+      ["rice_corrections", "id"],
+      ["grouping_corrections", "id"],
       ["evolution_feedbacks", "evolution_id"],
       ["evolutions", "id"],
       ["analysis_runs", "id"],
@@ -38,6 +40,19 @@ export const RESET_GROUPS = {
       ["agent_settings", "scope"],
     ],
     memory: ["__agentRulesStore"],
+  },
+  evaluations: {
+    label: "Évaluations de l'agent (versions et réponses enregistrées)",
+    tables: [
+      ["analysis_evals", "id"],
+      ["eval_runs", "id"],
+    ],
+    memory: ["__analysisEvals", "__evalRuns"],
+  },
+  costs: {
+    label: "Traces des appels LLM (onglet Coûts)",
+    tables: [["llm_calls", "id"]],
+    memory: ["__llmCalls"],
   },
 } as const;
 

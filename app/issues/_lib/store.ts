@@ -3,7 +3,7 @@ import { createAdminClient, isAdminConfigured } from "@/lib/supabase/admin";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
 type Tables<T extends keyof Database["public"]["Tables"]> = Database["public"]["Tables"][T]["Row"];
-import type { Feedback, IngestResult, NewFeedback } from "./types";
+import { inCategory, type Feedback, type FeedbackCategory, type IngestResult, type NewFeedback } from "./types";
 
 /*
  * Storage for feedbacks. Uses Supabase when the keys are set; otherwise an
@@ -133,11 +133,23 @@ export interface FeedbackPage {
   hasMore: boolean;
 }
 
-/** Newest first, one page at a time, optionally for one channel. */
-export async function listFeedbackPage({ source, offset = 0, limit = FEEDBACK_PAGE_SIZE }: { source?: Feedback["source"]; offset?: number; limit?: number }): Promise<FeedbackPage> {
+/** Newest first, one page at a time, optionally for one category (inCategory, types.ts) or one channel. */
+export async function listFeedbackPage({
+  source,
+  category,
+  pending = false,
+  offset = 0,
+  limit = FEEDBACK_PAGE_SIZE,
+}: {
+  source?: Feedback["source"];
+  category?: FeedbackCategory;
+  pending?: boolean;
+  offset?: number;
+  limit?: number;
+}): Promise<FeedbackPage> {
   if (!isAdminConfigured()) {
     const all = memory()
-      .feedbacks.filter((f) => !source || f.source === source)
+      .feedbacks.filter((f) => (!source || f.source === source) && (!category || inCategory(f, category, pending)))
       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id));
     return { items: all.slice(offset, offset + limit), hasMore: all.length > offset + limit };
   }
@@ -147,6 +159,12 @@ export async function listFeedbackPage({ source, offset = 0, limit = FEEDBACK_PA
     .order("received_at", { ascending: false })
     .order("id", { ascending: false });
   if (source) query = query.eq("source", source);
+  // Same rules as inCategory.
+  if (category === "requests") query = query.eq("is_feature_request", true);
+  if (category === "requests" && pending) query = query.eq("analyzed", false);
+  if (category === "bugs") query = query.eq("is_bug", true).eq("is_critical", false);
+  if (category === "critical") query = query.eq("is_critical", true);
+  if (category === "other") query = query.eq("is_bug", false).eq("is_feature_request", false);
   // One extra row tells whether there is a next page.
   const { data, error } = await query.range(offset, offset + limit);
   if (error) throw new Error(`Impossible de charger les feedbacks : ${error.message}`);
@@ -161,6 +179,13 @@ export interface FeedbackCounts {
   alerted: number;
   grouped: number;
   pendingTriage: number;
+  /** Bugs that are not critical (the Bugs tab; `bugs` counts them all). */
+  nonCriticalBugs: number;
+  /** Feature requests, and those not yet grouped into an evolution. */
+  requests: number;
+  pendingRequests: number;
+  /** Neither a bug nor a request (not yet triaged included). */
+  other: number;
 }
 
 /** Counters over every feedback, not only the loaded page. */
@@ -179,6 +204,10 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
       alerted: all.filter((f) => f.alertedAt).length,
       grouped: all.filter((f) => f.alertGroupedWith).length,
       pendingTriage: all.filter((f) => !f.triagedAt).length,
+      nonCriticalBugs: all.filter((f) => inCategory(f, "bugs")).length,
+      requests: all.filter((f) => inCategory(f, "requests")).length,
+      pendingRequests: all.filter((f) => inCategory(f, "requests", true)).length,
+      other: all.filter((f) => inCategory(f, "other")).length,
     };
   }
   const client = createAdminClient();
@@ -188,7 +217,7 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
     return value ?? 0;
   };
   const base = () => client.from("feedbacks").select("id", { count: "exact", head: true });
-  const [total, email, trustpilot, gorgias, bugs, critical, alerted, grouped, pendingTriage] = await Promise.all([
+  const [total, email, trustpilot, gorgias, bugs, critical, alerted, grouped, pendingTriage, nonCriticalBugs, requests, pendingRequests, other] = await Promise.all([
     count((q) => q),
     count((q) => q.eq("source", "email")),
     count((q) => q.eq("source", "trustpilot")),
@@ -198,8 +227,24 @@ export async function getFeedbackCounts(): Promise<FeedbackCounts> {
     count((q) => q.not("alerted_at", "is", null)),
     count((q) => q.not("alert_grouped_with", "is", null)),
     count((q) => q.is("triaged_at", null)),
+    count((q) => q.eq("is_bug", true).eq("is_critical", false)),
+    count((q) => q.eq("is_feature_request", true)),
+    count((q) => q.eq("is_feature_request", true).eq("analyzed", false)),
+    count((q) => q.eq("is_bug", false).eq("is_feature_request", false)),
   ]);
-  return { total, bySource: { email, trustpilot, gorgias }, bugs, critical, alerted, grouped, pendingTriage };
+  return {
+    total,
+    bySource: { email, trustpilot, gorgias },
+    bugs,
+    critical,
+    alerted,
+    grouped,
+    pendingTriage,
+    nonCriticalBugs,
+    requests,
+    pendingRequests,
+    other,
+  };
 }
 
 export async function countFeedbacks(source: Feedback["source"]): Promise<number> {

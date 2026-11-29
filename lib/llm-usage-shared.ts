@@ -6,12 +6,15 @@ export type LlmUsageKind = Database["public"]["Tables"]["llm_calls"]["Row"]["usa
 
 export const USAGE_LABELS: Record<LlmUsageKind, string> = {
   triage: "Tri des feedbacks",
-  analysis: "Analyse des évolutions",
+  analysis: "Analyse des évolutions (ancien appel unique)",
+  grouping: "Regroupement des demandes",
+  rice: "Estimation RICE",
   alignment: "Alignement stratégique",
   user_stories: "Rédaction des user stories",
+  user_stories_review: "Relecture des user stories",
   configuration: "Assistant de configuration",
   eval_triage: "Évaluation du tri",
-  eval_analysis: "Évaluation du regroupement",
+  eval_analysis: "Évaluation de l'analyse",
   eval_rice: "Évaluation du RICE",
 };
 

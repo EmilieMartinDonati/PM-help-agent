@@ -9,9 +9,11 @@
     "lint": "eslint",
     "simulate": "tsx --env-file-if-exists=.env.local scripts/simulate-webhook.mts",
     "test": "vitest run",
-    "eval:triage": "tsx --env-file-if-exists=.env.local scripts/eval-triage.mts",
-    "eval:analysis": "tsx --env-file-if-exists=.env.local scripts/eval-analysis.mts",
-    "eval:rice": "tsx --env-file-if-exists=.env.local scripts/eval-rice.mts",
+    "test:unit": "vitest run tests/unit",
+    "test:scenarios": "vitest run tests/scenarios",
+    "test:evals": "vitest run tests/evals",
+    "eval": "tsx --env-file-if-exists=.env.local scripts/evals/eval.mts",
+    "eval:triage": "tsx --env-file-if-exists=.env.local scripts/evals/eval-triage.mts",
     "seed:feedbacks": "tsx --env-file-if-exists=.env.local scripts/seed-feedbacks.mts"
   },
   "dependencies": {

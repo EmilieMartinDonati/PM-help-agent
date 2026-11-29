@@ -1,5 +1,7 @@
 import type { FeedbackSource } from "@/app/issues/_lib/types";
-import type { RiceSignals } from "./rice-signals";
+import type { CorrectableField, EffortSize, PoOverrides } from "./corrections";
+import type { Clarity, RequestSignals, RiceSignals } from "./rice-signals";
+import type { RiceSource } from "./rice-source";
 
 export type EvolutionKind = "new_feature" | "improvement" | "already_exists";
 export type EvolutionStatus = "to_review" | "accepted" | "rejected" | "shipped";
@@ -26,6 +28,10 @@ export interface EvolutionSource {
   rating: number | null;
   receivedAt: string;
   sourceUrl: string | null;
+  /** Clarity of this request (RICE call). null = linked by an older analysis. */
+  clarity: Clarity | null;
+  /** Severity, workaround cost, frequency, audience, business stakes of this request. null = older analysis. */
+  signals: RequestSignals | null;
 }
 
 export interface EvolutionStats {
@@ -53,13 +59,29 @@ export interface Evolution {
   riceRationale: string;
   /** What the LLM read in the messages; impact and confidence are computed from it. null = older analysis. */
   signals: RiceSignals | null;
-  /** RICE fields set by the product owner (never overwritten by an analysis). */
+  /** How sure the grouping call is that these requests express the same need. null = older analysis. */
+  groupingConfidence: GroupingConfidence | null;
+  /** What differs between the grouped requests, in one sentence. */
+  groupingDifferences: string | null;
+  /** The last analysis that set the RICE: its model ("rules" = without an LLM) and date. */
+  riceSource: RiceSource | null;
+  /** Last signals proposed by the AI (signals = the ones in force). null = older data. */
+  aiSignals: RiceSignals | null;
+  /** Last effort size proposed by the AI. */
+  aiEffortSize: EffortSize | null;
+  /** The PO's corrections of the signals and of the effort, with the AI value they replaced. */
+  poOverrides: PoOverrides;
+  /** Corrected fields on which the AI has changed its mind since ("à revoir"). */
+  poToReview: CorrectableField[];
+  /** RICE fields set directly by the product owner: only the reach now (the rest goes through poOverrides). */
   poEditedFields: RiceField[];
   createdAt: string;
   updatedAt: string;
-  /** Alignment with the six-month strategy, judged by the agent. null = not judged. */
+  /** Alignment with the six-month strategy in force: the agent's, except the PO's correction. null = not judged. */
   strategicFit: StrategicFit | null;
-  /** One line, quoting the strategy. */
+  /** Alignment judged by the agent (evolutions.strategic_fit). null = not judged. */
+  aiStrategicFit: StrategicFit | null;
+  /** The agent's reason, one line quoting the strategy. */
   strategicFitReason: string | null;
   /** Version of the strategy text it was judged against. */
   strategyVersion: string | null;
@@ -75,9 +97,12 @@ export interface Evolution {
 
 export type StrategicFit = "aligned" | "neutral" | "off";
 
+export type GroupingConfidence = "high" | "medium" | "low";
+
 export interface AnalysisRun {
   id: string;
-  trigger: "manual" | "cron";
+  /** po_regroup: the RICE computed again after a split or a merge by the PO. */
+  trigger: "manual" | "cron" | "po_regroup";
   status: "running" | "succeeded" | "failed";
   startedAt: string;
   finishedAt: string | null;

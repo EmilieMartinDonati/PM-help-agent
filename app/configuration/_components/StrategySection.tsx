@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { saveStrategyAction } from "../strategy-actions";
 import { parseDomains, type ProductStrategy } from "../_lib/strategy";
-import { useSpeechRecognition } from "../_lib/use-speech-recognition";
 
 const FIELD = "w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900";
 const CARD = "rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950";
@@ -29,8 +28,6 @@ function StrategyCard({ initial }: { initial: ProductStrategy }) {
   const [period, setPeriod] = useState(saved.period);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
   const [pending, start] = useTransition();
-  const appendDictation = useCallback((chunk: string) => setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${chunk}` : chunk)), []);
-  const speech = useSpeechRecognition({ lang: "fr-FR", onFinalTranscript: appendDictation });
 
   const [y, m] = period.split("-").map(Number);
   const startLabel = new Date(y!, m! - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
@@ -40,7 +37,6 @@ function StrategyCard({ initial }: { initial: ProductStrategy }) {
 
   const submit = () =>
     start(async () => {
-      if (speech.isListening) speech.stop();
       const result = await save({ strategy: text, periodStart: period });
       if (!result.ok) return setStatus({ kind: "error", message: result.error });
       const textChanged = result.value.strategy !== saved.text.trim();
@@ -73,11 +69,10 @@ function StrategyCard({ initial }: { initial: ProductStrategy }) {
         </label>
       </div>
 
-      <div className={`relative rounded-xl border ${speech.isListening ? "border-red-400 ring-2 ring-red-200 dark:ring-red-900" : "border-zinc-300 dark:border-zinc-700"}`}>
+      <div className="relative rounded-xl border border-zinc-300 dark:border-zinc-700">
         <textarea
-          value={speech.isListening && speech.interimTranscript ? `${text.trimEnd()} ${speech.interimTranscript}` : text}
+          value={text}
           onChange={(e) => setText(e.target.value)}
-          readOnly={speech.isListening}
           rows={9}
           maxLength={6000}
           aria-label="Stratégie des six prochains mois"
@@ -85,21 +80,7 @@ function StrategyCard({ initial }: { initial: ProductStrategy }) {
           className="w-full resize-y rounded-xl bg-white px-4 py-3 text-[15px] leading-relaxed outline-none dark:bg-zinc-900"
         />
         <div className="flex flex-wrap items-center gap-3 border-t border-zinc-200 px-3 py-2 dark:border-zinc-800">
-          {speech.isSupported ? (
-            <button
-              type="button"
-              onClick={speech.isListening ? speech.stop : speech.start}
-              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white ${speech.isListening ? "animate-pulse bg-red-600" : "bg-sky-600 hover:bg-sky-700"}`}
-            >
-              <span aria-hidden="true">🎤</span>
-              {speech.isListening ? "Arrêter la dictée" : "Dicter la stratégie"}
-            </button>
-          ) : (
-            <span className="text-xs text-zinc-500">Dictée disponible sur Chrome, Edge et Safari.</span>
-          )}
-          {speech.isListening && <span className="text-xs text-red-600">J&apos;écoute… le texte s&apos;ajoute à la suite.</span>}
-          {speech.error && <span className="text-xs text-red-600">{speech.error}</span>}
-          {!text.trim() && !speech.isListening && (
+          {!text.trim() && (
             <button type="button" onClick={() => setText(EXAMPLE_STRATEGY)} className="text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">
               Utiliser un exemple
             </button>

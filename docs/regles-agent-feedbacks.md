@@ -59,11 +59,16 @@ Principe général : **le LLM extrait des informations, le code décide.** Les d
 
 **Quand :** bouton « Lancer l'analyse », ou cron à 6 h et 13 h UTC (`vercel.json`).
 
-**Comment :** seules les demandes **pas encore analysées** sont envoyées au LLM, par lots de 20, avec la liste des Évolutions existantes. Pour chaque demande, le modèle :
-- la **rattache** à une Évolution existante qui exprime le même besoin, ou en **crée** une ;
-- cite l'**extrait** du message qui justifie le rattachement (un message peut nourrir plusieurs Évolutions) ;
-- classe l'Évolution : `new_feature`, `improvement` (améliore une fonctionnalité du catalogue) ou `already_exists` (le catalogue la couvre déjà : un problème de visibilité, pas de développement) ;
-- propose **Impact**, **Confiance** et **Effort** (XS à XL), avec une justification.
+**Comment :** seules les demandes **pas encore analysées** sont envoyées au LLM, par lots de 20. Chaque lot fait **deux appels** (`app/evolutions/_lib/analysis-llm.ts`), chacun enregistré dans `llm_calls` et visible dans l'onglet Coûts.
+
+1. **Regroupement** (usage `grouping`), avec le catalogue et la liste des Évolutions existantes. Pour chaque besoin, le modèle :
+   - **rattache** les demandes à une Évolution existante qui exprime le même besoin, ou en **crée** une ;
+   - cite l'**extrait** de chaque message qui justifie le rattachement (un message peut nourrir plusieurs Évolutions) ;
+   - classe l'Évolution : `new_feature`, `improvement` (améliore une fonctionnalité du catalogue) ou `already_exists` (le catalogue la couvre déjà : un problème de visibilité, pas de développement) ;
+   - écrit un **résumé synthétique** du besoin, sa **confiance dans le regroupement** (sûr, probable, à vérifier) et les **différences** entre les demandes regroupées.
+2. **RICE** (usage `rice`), sur les seuls besoins trouvés : leurs extraits, le début de chaque message et jusqu'à 10 extraits des demandes déjà rattachées. Le modèle juge **chaque nouvelle demande séparément** : clarté, gravité (bloquant, contournement coûteux, contournement léger, confort, non précisé), coût du contournement (aucun, quelques minutes, des heures par semaine, autre outil ou erreurs), fréquence (quotidienne, hebdo, mensuelle, occasionnelle, non précisée), portée (une personne, un rôle, une équipe, toute l'organisation, non précisée) et enjeu commercial (aucun, attente longue, risque de départ, contrat bloqué). Le code combine les demandes de l'évolution, anciennes et nouvelles : la gravité la plus sérieuse, le coût le plus élevé, la fréquence médiane, la portée la plus large, l'enjeu le plus fort (`combineRequestSignals`, gardés sur `evolution_feedbacks.signals`). L'impact est calculé à partir de cette synthèse (en cas d'égalité sur la fréquence, la plus haute est prise) : voir 1.4 quater. Impact et confiance sont recalculés à l'affichage avec les règles en vigueur. Le modèle répond aussi sur l'accord entre les demandes et propose l'**Effort** (XS à XL), avec une justification. Un besoin oublié par cet appel reçoit des signaux non précisés, signalés « à vérifier » (sa confiance tombe donc à 50 %).
+
+Chaque appel a son modèle : `GROUPING_MODEL` et `RICE_MODEL` (`lib/llm.ts`), par défaut celui de `GROQ_MODEL`. Si l'un des deux échoue, le lot n'est pas écrit et ses demandes restent à analyser.
 
 L'historique n'est jamais relu : le coût de chaque analyse dépend seulement du nombre de nouvelles demandes.
 
@@ -71,8 +76,8 @@ L'historique n'est jamais relu : le coût de chaque analyse dépend seulement du
 - chaque id renvoyé (feedback, Évolution, module, fonctionnalité) doit exister ;
 - les valeurs RICE sont ramenées sur les échelles autorisées (Impact 0,25 à 3 ; Confiance 50, 80 ou 100 % ; Effort 0,5 à 8 semaines) ;
 - une citation absente du message d'origine est remplacée par le début du message ;
-- deux propositions avec le même titre sont fusionnées ;
-- les valeurs RICE **modifiées par le PO ne sont jamais écrasées** par une analyse suivante (`po_edited_fields`) ;
+- deux propositions avec le même titre sont fusionnées (la confiance de regroupement la plus basse est gardée) ;
+- les corrections du PO restent en place aux analyses suivantes, sauf si l'IA change d'avis (voir 1.4 sexies) ;
 - une demande que le modèle n'a rattachée à rien est quand même marquée comme analysée, pour ne pas boucler.
 
 **Calculé par le code, jamais par le LLM** (`app/evolutions/_lib/rice.ts`) :
@@ -106,9 +111,9 @@ Le LLM propose impact, confiance et effort ; **le score est calculé par le code
 
 ### 1.4 ter Rédaction des user stories (onglet User stories)
 
-Un seul appel par évolution acceptée, lancé à l'acceptation (après la réponse) ou au bouton. Modèle : `openai/gpt-oss-120b` sur Groq (`STORY_MODEL`), raisonnement « medium », avec le modèle par défaut en secours.
+Deux appels par évolution acceptée, lancés à l'acceptation (après la réponse) ou au bouton : la rédaction, puis une relecture (désactivable). Modèle : `openai/gpt-oss-120b` sur Groq (`STORY_MODEL`), raisonnement « medium », avec le modèle par défaut en secours.
 
-L'agent reçoit l'évolution, 15 messages clients au plus (avec le domaine de l'entreprise, jamais l'adresse email), la stratégie et les personas. Il déduit qui a vraiment le besoin, choisit le persona (ou en nomme un nouveau), et rédige « En tant que… je veux pouvoir… afin de… », « À cet effet : … » et 3 à 6 critères d'acceptation. Le besoin reste formulé sans solution. Si les messages ne donnent qu'une solution, la story est marquée « À creuser » avec les questions à poser aux clients.
+L'agent reçoit l'évolution, 15 messages clients au plus (avec le domaine de l'entreprise, jamais l'adresse email), la stratégie et les personas. Il déduit qui a vraiment le besoin, choisit le persona (ou en nomme un nouveau), et rédige « En tant que… je veux pouvoir… afin de… », « À cet effet : … » et les rubriques choisies par l'équipe dans Agent → User stories : contexte, périmètre et hors périmètre, critères d'acceptation (un comportement testable chacun, sans doublon), exigences non fonctionnelles, mesure du succès, questions ouvertes. Il imite les **stories exemplaires** de l'équipe (deux par défaut, modifiables, trois au plus), pour le format et le niveau de détail. La **relecture** vérifie ensuite une checklist (persona précis, critères sans doublon, droits et cas d'erreur couverts, hors périmètre, aucun chiffre inventé) et renvoie la version corrigée ; si elle échoue, le brouillon est gardé. Le besoin reste formulé sans solution. Si les messages ne donnent qu'une solution, la story est marquée « À creuser » avec les questions à poser aux clients.
 
 **Une évolution = un besoin = une story** : l'agent choisit le persona principal ; un besoin nettement différent repéré dans les demandes est listé à part (« à traiter à part ») au lieu de produire une autre story. Le code rattache le persona par id ou par nom proche, ajoute la complexité (reprise de l'effort de l'évolution) et met le tout en un texte que le PO modifie librement. Réécrire remplace les stories, après confirmation si elles ont été modifiées.
 
@@ -116,17 +121,29 @@ L'agent reçoit l'évolution, 15 messages clients au plus (avec le domaine de l'
 
 Le LLM ne choisit plus l'impact ni la confiance. Il répond à des questions factuelles sur les messages, et le code en déduit les valeurs (`app/evolutions/_lib/rice-signals.ts`) :
 
-- **Impact = la douleur côté utilisateur** : bloquant → Fort, contournement pénible → Moyen, confort → Faible ; usage quotidien +1 cran, occasionnel −1 ; une seule personne concernée −1. La valeur pour l'entreprise (criticité, alignement) reste un facteur séparé de la formule, pour ne pas la compter deux fois.
-- **Confiance** : clarté du besoin (explicite 2, en partie 1, solution seulement 0) + concordance des demandes (2/1/0) + entreprises distinctes (1 → 0, 2 → 1, 3+ → 2). 5–6 points → 100 %, 3–4 → 80 %, sinon 50 %.
+- **Impact = la douleur côté utilisateur** : bloquant → Fort, contournement → Moyen, confort → Faible ; usage quotidien +1 cran, hebdomadaire ou mensuel 0, occasionnel −1 ; une seule personne concernée chez le client −1 ; un contournement qui coûte des heures par semaine (ou un autre outil, des erreurs) +1 ; un risque de départ ou un contrat bloqué +1. Si les messages ne disent rien du blocage, de la fréquence ou de la portée, le LLM répond « non précisé » (`unknown`) au lieu de deviner : le code prend alors une valeur neutre (blocage non précisé → Moyen, pas de cran en plus ou en moins). La valeur pour l'entreprise (criticité, alignement) reste un facteur séparé de la formule, pour ne pas la compter deux fois.
+- **Confiance** : clarté du besoin (explicite 2, en partie 1, solution seulement 0 ; jugée demande par demande et gardée sur le lien `evolution_feedbacks.clarity`, l'évolution prend la **meilleure** de toutes ses demandes, anciennes et nouvelles : il suffit qu'un client explique son problème pour qu'on le comprenne) + concordance des demandes (2/1/0) + entreprises distinctes (1 → 0, 2 → 1, 3+ → 2). 5–6 points → 100 %, 3–4 → 80 %, sinon 50 %. Puis **un cran de moins par signal d'impact non précisé** (l'impact a été estimé sur des valeurs neutres), jamais sous 50 %. Le détail de l'évolution affiche le nombre de signaux non précisés. Sans LLM, les besoins hors du jeu de démo ont leurs trois signaux non précisés.
 - **Effort** : toujours estimé par le LLM (taille XS à XL), faute d'accès au code.
 
-Le jeu de référence (`GOLDEN_RICE` dans `app/issues/_lib/simulated-data.ts`) donne pour les 13 besoins de démo les signaux et l'effort attendus. `npm run eval:rice -- --runs 5` rejoue l'analyse plusieurs fois et mesure, par valeur : la part juste, à un cran, l'écart moyen et la stabilité d'un essai à l'autre. Agent → Qualité (mode Dev) affiche ces écarts besoin par besoin, et, en production, la part des valeurs corrigées par le PO.
+Le jeu de référence est enregistré en base (`golden_evolutions`, `golden_feedbacks`) et se modifie dans Qualité → Jeu de référence : ajout, modification, suppression des évolutions de référence (signaux et effort attendus) et des feedbacks annotés (bug et demandes attendus). Tables vides = chargement des données de démo (13 évolutions, 68 feedbacks). `npm run eval:rice -- --runs 5` rejoue l'analyse plusieurs fois et mesure, par valeur : la part juste, à un cran, l'écart moyen et la stabilité d'un essai à l'autre. l'onglet Qualité (mode Dev) affiche ces écarts besoin par besoin, et, en production, la part des valeurs corrigées par le PO.
 
 ### 1.4 quinquies Suivi des coûts LLM (onglet Coûts)
 
-Tous les appels aux modèles passent par `trackLlm` (`lib/llm-usage.ts`), un décorateur autour de l'appel : il mesure la durée, lit les tokens (entrée, dont cache, et sortie) et enregistre une ligne dans `llm_calls` (usage, modèle, début, fin, durée, tokens, succès ou échec avec le message d'erreur, `items` = feedbacks ou évolutions traités). L'enregistrement ne fait jamais échouer l'appel. `withLlmScope` réétiquette les appels faits pendant une évaluation (`eval_triage`, `eval_analysis`, `eval_rice`) pour ne pas les mélanger au coût réel.
+Tous les appels aux modèles passent par `trackLlm` (`lib/llm-usage.ts`), un décorateur autour de l'appel : il mesure la durée, lit les tokens (entrée, dont cache, et sortie) et enregistre une ligne dans `llm_calls` (usage, modèle, début, fin, durée, tokens, succès ou échec avec le message d'erreur, `items` = feedbacks ou évolutions traités). L'enregistrement ne fait jamais échouer l'appel. Une analyse en enregistre deux par lot : `grouping` puis `rice`. `withLlmScope` réétiquette les appels faits pendant une évaluation (`eval_triage`, `eval_analysis`, `eval_rice`) pour ne pas les mélanger au coût réel.
 
 Le coût n'est pas stocké : il est calculé à l'affichage avec la grille en dur de `lib/llm-pricing.ts` ($ par million de tokens, prix du cache compris). L'onglet Coûts montre le total, le coût par jour, par usage avec le coût unitaire (par feedback trié, par story…), par modèle, et les derniers appels.
+
+### 1.4 sexies Corrections du PO, gardées pour un fine-tuning
+
+Le PO corrige les **valeurs finales** : reach, impact, confiance, effort et alignement avec la stratégie. Derrière un bouton discret « A/B » (test pour un futur fine-tuning), il peut à la place corriger les **signaux** lus par l'agent (blocage, fréquence, portée, clarté, accord) : impact et confiance sont alors recalculés, sauf s'ils ont été corrigés directement, ce qui l'emporte. Le journal distingue les deux par le champ corrigé (`impact` / `confidence` contre les signaux).
+
+- **Les deux versions sont gardées** : `ai_rice_signals` et `ai_effort_size` (dernière proposition de l'IA, mise à jour à chaque analyse), `rice_signals` et `rice_effort` (valeurs en vigueur), `po_overrides` (les corrections, chacune avec la valeur de l'IA qu'elle remplaçait).
+- **À chaque nouvelle analyse**, pour chaque valeur corrigée (`app/evolutions/_lib/corrections.ts`) :
+  - l'IA propose la même chose qu'au moment de la correction → rien ne change ;
+  - l'IA propose maintenant la valeur du PO → la correction disparaît, la valeur repasse à l'IA ;
+  - l'IA propose autre chose → la valeur du PO reste en vigueur, mais passe **« à revoir »** (`po_to_review`) : le détail affiche les deux valeurs avec « Garder la mienne » / « Prendre celle de l'agent », la carte et la bulle de la matrice le signalent.
+- **L'alignement** suit la même règle, mais l'agent le rejuge à chaque nouvelle stratégie (pas à chaque analyse) : `strategic_fit` reste son avis, la correction du PO est dans `po_overrides.alignment`. Le journal garde aussi le texte de la stratégie de ce moment-là (`rice_corrections.strategy`).
+- **Journal `rice_corrections`**, jamais modifié : chaque décision du PO (correction, retour à l'agent, garder, prendre celle de l'agent, et les corrections effacées parce que l'IA est d'accord), avec la valeur de l'IA, l'ancienne et la nouvelle, et une copie de ce que l'IA avait en main (signaux, effort, justification, demandes rattachées, analyse, modèle, version des règles). Avec les évolutions acceptées sans correction (exemples positifs), c'est la matière d'un futur fine-tuning.
 
 ### 1.5 Ce qui est volontairement ignoré
 
@@ -141,13 +158,15 @@ Le coût n'est pas stocké : il est calculé à l'affichage avec la grille en du
 - **Un seul bug par message** : si un message décrit deux bugs distincts, seul le principal est enregistré.
 - **Pas de regroupement des bugs** au-delà des alertes : dix signalements de la même panne donnent dix lignes dans Issues.
 - **L'effort est estimé sans accès au code** : c'est une proposition, que le PO ou l'équipe technique corrige.
-- **Le regroupement par LLM n'est pas parfait**, et on ne peut pas encore fusionner deux Évolutions ni déplacer une source.
+- **Le regroupement par LLM n'est pas parfait** : le PO le corrige en scindant ou en fusionnant des Évolutions (voir 2.5).
 - **Pas d'authentification** : les Server Actions et les webhooks sont publics (les webhooks sont protégés par `FEEDBACK_WEBHOOK_SECRET`).
 
 ### 1.7 Comment on le mesure
 
 - `npm run eval:triage` fait tourner le tri sur les **68 feedbacks annotés** de `simulated-data.ts`. Il affiche la précision (bug, demande, critique, module), les erreurs et les tokens consommés.
-- Les tests (`npm test`) couvrent la règle « critique », les vérifications de l'analyse, le calcul RICE et des fréquences, et le regroupement des données de démo.
+- `npm run eval` (ou Qualité → Évaluations) fait tourner **le regroupement et le RICE** sur le jeu de référence, 3 fois par défaut, et range le résultat sous un **numéro de version**. La version est l'empreinte des modèles, des prompts, des schémas zod, des règles de calcul (`RULES_VERSION`), du catalogue et du jeu de référence. Cinq taux d'erreur : Regroupement, Reach, Impact, Confiance, Effort. Pour Impact, Confiance et Effort, une valeur à un cran de la référence compte pour moitié, et seuls les besoins trouvés comptent (un besoin mal regroupé pèse déjà sur Regroupement et Reach). Le graphique montre la moyenne et l'écart min–max entre les essais.
+- Un changement des **seules règles de calcul** se mesure sans LLM : « Rejouer » recalcule les réponses gardées d'une évaluation avec le calcul actuel. L'impact et la confiance attendus sont des valeurs figées du jeu de référence, pas un calcul : sinon un changement de règle déplacerait aussi la référence.
+- Les tests (`npm test`, rangés dans `tests/unit`, `tests/scenarios`, `tests/evals`, voir `tests/README.md`) couvrent la règle « critique », les vérifications de l'analyse, le calcul RICE et des fréquences, et le regroupement des données de démo.
 
 ---
 
@@ -178,10 +197,13 @@ Classé par priorité. Le coût indiqué est le coût LLM supplémentaire.
 - Permet aussi plusieurs bugs par message.
 - Le statut traité / non traité de l'onglet Issues s'appliquerait au bug, et non à chaque message.
 
-### 2.5 Corriger le regroupement des Évolutions · priorité haute · sans LLM
+### 2.5 Corriger le regroupement des Évolutions · fait
 
-- Fusionner deux Évolutions ; déplacer une source vers une autre Évolution.
-- Indispensable pour que le PO fasse confiance à l'outil.
+- Matrice → **Scinder** : le PO choisit une bulle, glisse des demandes vers une nouvelle évolution (titre, description). RICE, signaux, corrections, module et alignement sont copiés ; impact et confiance suivent ensuite les signaux propres des demandes déplacées.
+- Matrice → **Fusionner** : le PO choisit deux bulles ; la première est gardée (« Inverser » pour changer), elle reçoit les demandes et le journal des corrections RICE de la seconde, qui disparaît. Toutes les valeurs se modifient dans la fenêtre et l'emportent sur le recalcul.
+- Seulement sur les évolutions **à étudier** (une évolution acceptée a déjà ses user stories).
+- **Recalculer le RICE** : l'appel RICE seul, une fois pour les évolutions concernées (`app/evolutions/_lib/regroup.ts`), compté dans Coûts et journalisé comme une analyse `po_regroup`, qui n'apparaît pas comme « dernière analyse ».
+- **Journal `grouping_corrections`** : chaque scission ou fusion, avec ce que l'agent avait regroupé (demandes, titre, modèle) et ce que le PO en a fait. Ce sont les erreurs de regroupement, pour un futur fine-tuning.
 
 ### 2.6 Valeur du client · priorité moyenne
 
@@ -193,9 +215,9 @@ Classé par priorité. Le coût indiqué est le coût LLM supplémentaire.
 2. **Carte du code** : analyser le repo une seule fois pour résumer chaque module (dossiers, taille, dépendances), puis estimer à partir de ce résumé. Quelques milliers de tokens par estimation.
 3. **Recherche ciblée à la demande** : un bouton « Estimer avec le code » qui lit les quelques fichiers concernés via l'API GitHub. Quelques dizaines de milliers de tokens par estimation, donc au clic seulement.
 
-### 2.8 Mesurer l'analyse comme le tri · priorité moyenne
+### 2.8 Mesurer l'analyse comme le tri · fait
 
-- Un `npm run eval:analysis` qui compare les Évolutions créées aux besoins attendus (`REQUEST_TOPICS` de `simulated-data.ts`) : demandes bien regroupées, demandes séparées à tort, demandes oubliées.
+- **Fait** : `npm run eval` et Qualité → Évaluations (voir 1.7).
 
 ### 2.9 Production · avant tout déploiement réel
 

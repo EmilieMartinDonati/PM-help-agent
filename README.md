@@ -118,6 +118,12 @@ Critical bugs are posted to the `#dev` Slack channel through an Incoming Webhook
 
 One alert per module per hour: later critical reports on the same module are grouped with the first one (`alert_grouped_with`) instead of flooding the channel. If Slack is down, the alert is retried on the next run.
 
+### Evening digest in #product
+
+Every evening (`vercel.json`, `/api/cron/product-digest`, 17:00 UTC), if more than `PRODUCT_DIGEST_THRESHOLD` elements (default 10) wait for the product owner (evolutions to study, RICE corrections "à revoir", user stories to validate), a digest goes to #product. Requests the agent has not analyzed yet are mentioned but not counted.
+
+A Slack Incoming Webhook posts to one channel only: create a second one for #product (same app → Incoming Webhooks → Add New Webhook → `#product`) and put it in `.env.local` as `SLACK_PRODUCT_WEBHOOK_URL`. To try it locally, even below the threshold: `curl "http://localhost:3000/api/cron/product-digest?force=1"`.
+
 ### Measuring the triage
 
 ```bash
@@ -127,15 +133,33 @@ npm run eval:triage -- --rules # rule-based triage
 
 Runs the triage on the 32 annotated demo feedbacks (`simulated-data.ts`) and prints accuracy (bug, request, critical, module), the mistakes and the tokens used.
 
+### Measuring the analysis, version by version
+
+```bash
+npm run eval                 # 3 runs with the LLM in .env.local
+npm run eval -- --runs 5     # more runs, a tighter min–max band
+npm run eval -- --rules      # rule-based analysis, no LLM
+npm run eval -- --replay     # the last LLM evaluation, its stored answers recomputed with the current rules
+```
+
+Also in **Qualité → Évaluations** ("Évaluer la version actuelle", "Rejouer avec le calcul actuel"). Each evaluation runs the grouping and the RICE on the golden dataset and stores, in `analysis_evals`:
+
+- **the version**: a hash of the two models, the two prompts, the two zod schemas, `RULES_VERSION` (`rice-signals.ts`), the catalog and the golden dataset. Changing any of them makes a new version (V1, V2…); the page lists what changed since the last one.
+- **five error rates** (0 % = perfect): Regroupement (wrong and missed links between requests), Reach (gap with the expected number of customers), Impact, Confiance, Effort (mean error over the needs found: 0 = the expected value, ½ = one notch away, 1 = further; needs not found only count in Regroupement and Reach). The chart shows the mean of the runs with the min–max band; a click on a version shows the per-need detail.
+- **the raw LLM answers**, so a change of the computation rules alone can be measured without calling the LLM again (replay). The expected impact and confidence of each golden need are stored values (`golden_evolutions.expected_impact`, `expected_confidence`), not recomputed: otherwise a rule change would move the reference too.
+
+"Vider la base de données" (Configuration) can also delete the evaluations (`analysis_evals`, `eval_runs`) and the cost traces (`llm_calls`).
+
 ## Evolutions tab
 
 Feature requests are grouped into **evolutions**: customer needs, with the sources that justify them and a RICE prioritisation (migration `…230000_create_evolutions.sql`).
 
 - **Analysis**: "Lancer l'analyse", or the two daily crons (`vercel.json`, `/api/cron/analyze`). Only requests not analyzed yet are sent to the LLM, by batches of 20, with the list of existing evolutions: each request is attached to an existing evolution or creates a new one. The model never re-reads the history, so the cost stays low and stable. Each run is logged in `analysis_runs` (model, tokens).
-- **What the code checks**: every id the model returns (feedbacks, evolutions, catalog), RICE values snapped to the scales, quotes that must come from the message. Values edited by the product owner (`po_edited_fields`) are never overwritten by later analyses.
+- **What the code checks**: every id the model returns (feedbacks, evolutions, catalog), RICE values snapped to the scales, quotes that must come from the message. The product owner's corrections (reach, impact, confidence, effort, strategic alignment; the signals behind a discreet "A/B" button) stay in force through later analyses; if the AI then proposes something else, the correction is flagged "à revoir" (`app/evolutions/_lib/corrections.ts`).
 - **Frequencies** (requests, last 7/30 days, trend, channels, average Trustpilot rating) are computed from the stored sources, not by the LLM. Reach defaults to the number of requests.
 - **RICE** = Reach × Impact × Confidence ÷ Effort (person-weeks, shown as XS to XL). Effort is estimated without access to code: the product owner or the team corrects it.
 - **Views**: a list sorted by priority, number of requests or recency, filtered by module, with RICE editable on each card; an impact × effort matrix (bubble size = reach). Clicking opens a bottom panel with the need, the sources and the prioritisation.
+- **Split and merge** (matrix, top right): only on evolutions to study. Split moves some requests to a new evolution (drag and drop); merge puts the second evolution into the first. Both can recompute the RICE with the LLM (RICE call only, run `po_regroup`). Each one is logged in `grouping_corrections`.
 - Without an LLM key, requests are grouped by keywords (demo only).
 
 On Vercel, set `CRON_SECRET` in the project's environment variables. Without it, the cron route only works in development.
@@ -231,9 +255,11 @@ evolutions 1─1 story_briefs     (writing status of the stories)
 | Table | What it holds |
 | --- | --- |
 | `evolutions` | Title, problem, summary, `kind` (new_feature, improvement, already_exists), `module_id`, `feature_id`, `status` (to_review, accepted, rejected, shipped). |
-| | RICE: `rice_reach` (null = number of requests), `rice_impact`, `rice_confidence`, `rice_effort`, `rice_rationale`, `rice_signals` (what the LLM read; impact and confidence are computed from it), `po_edited_fields` (never overwritten by an analysis). |
+| | RICE in force: `rice_reach` (null = number of requests), `rice_impact`, `rice_confidence`, `rice_effort`, `rice_rationale`, `rice_signals` (the signals in force; impact and confidence are computed from them), `po_edited_fields` (now only `reach`, set by hand). |
+| | AI vs PO: `ai_rice_signals` and `ai_effort_size` (the AI's last proposal, updated by every analysis), `po_overrides` (the PO's corrections of signals and effort, each with the AI value it replaced), `po_to_review` (corrections the AI no longer agrees with). |
 | | Strategy: `strategic_fit` (aligned, neutral, off), `strategic_fit_reason`, `strategy_version` (the strategy text it was judged on). |
-| `evolution_feedbacks` | Link evolution ↔ feedback, with the quoted excerpt and the analysis run that made it. |
+| | Grouping: `grouping_confidence` (high, medium, low: how sure the grouping call is that the requests express the same need), `grouping_differences` (what differs between them). |
+| `evolution_feedbacks` | Link evolution ↔ feedback, with the quoted excerpt, the `clarity` of that request (explicit, partial, solution_only; the evolution takes the best one), its `signals` (severity, workaround cost, frequency, audience, business stakes, combined by the code into the evolution's signals) and the analysis run that made it. |
 | `analysis_runs` | One analysis (button or cron): trigger, status, model, counts, tokens, `rules_version`, error. |
 
 The priority score is not stored: it is computed on display from the RICE values, the criticity, the premium requests and the formula in `agent_settings.formula`.
@@ -249,7 +275,7 @@ The priority score is not stored: it is computed on display from the RICE values
 
 | Table | What it holds |
 | --- | --- |
-| `agent_settings` | One row per scope. Triage: `critical_threshold`, `always_critical_module_ids`, `blocking_keywords`. Analysis: `formula` (weights of the priority formula; null = classic RICE). |
+| `agent_settings` | One row per scope. Triage: `critical_threshold`, `always_critical_module_ids`, `blocking_keywords`. Analysis: `formula` (weights of the priority formula; null = classic RICE). User stories: `story_format` (sections to write, up to 3 exemplary stories, proofreading on or off; null = the defaults of `story-format.ts`). |
 | `agent_rules` | Plain-text instructions added to the prompt: scope (triage, analysis), text, author (product_owner, customer_service), enabled, position. |
 | `agent_rule_snapshots` | The content of each rules version, so any triage or analysis can be traced back to the rules it used. |
 
@@ -257,5 +283,10 @@ The priority score is not stored: it is computed on display from the RICE values
 
 | Table | What it holds |
 | --- | --- |
-| `llm_calls` | One row per LLM call, written by `trackLlm` (`lib/llm-usage.ts`): `usage`, `model`, `started_at`, `finished_at`, `duration_ms`, input / cached input / output tokens, `success`, `error`, `metadata` (e.g. `items`). The cost is computed in code from `lib/llm-pricing.ts`. |
-| `eval_runs` | Results of the RICE evaluation against the golden dataset (Agent → Qualité): model, number of runs, `result` (JSON), status. |
+| `grouping_corrections` | Append-only log of the PO's splits and merges: `action`, `before` and `after` snapshots (title, description, kind, module, feedback ids, grouping confidence, model of the analysis), `recomputed`. Grouping errors, for a later fine-tuning. |
+| `rice_corrections` | Append-only log of every PO decision on the RICE (edit, revert, keep, accept_ai, auto_cleared): field, AI value, previous and new value, and a snapshot of the AI proposal and its input (signals, effort, rationale, linked feedback ids, run, model, rules version). Meant for a later fine-tuning. |
+| `llm_calls` | One row per LLM call, written by `trackLlm` (`lib/llm-usage.ts`): `usage`, `model`, `started_at`, `finished_at`, `duration_ms`, input / cached input / output tokens, `success`, `error`, `metadata` (e.g. `items`). `usage` is one of triage, grouping, rice, alignment, user_stories, configuration, eval_triage, eval_analysis, eval_rice (analysis = the former single analysis call). The cost is computed in code from `lib/llm-pricing.ts`. |
+| `eval_runs` | Results of the RICE evaluation against the golden dataset (Qualité tab, dev mode): model, number of runs, `result` (JSON), status. |
+| `analysis_evals` | Versioned evaluations of the analysis (Qualité → Évaluations): `version_key` / `version_number`, `fingerprint` (what the version is made of), `mode` (llm, rules, replay), `replay_of`, `runs`, `result` (error rates and per-need detail), `answers` (raw LLM answers, for replays), tokens, duration, status. |
+| `golden_evolutions` | Golden dataset, reference evolutions: `key`, label, kind, feature, expected signals (`blocking`, `frequency`, `breadth`, `clarity`, `workaround_cost`, `business_stakes`), `effort_size`, and the expected `expected_impact` / `expected_confidence` (kept as values; filled once with the rules in force when null). Edited in Qualité → Jeu de référence; loaded with the demo data when both golden tables are empty. |
+| `golden_feedbacks` | Golden dataset, annotated feedbacks: source, author, subject, body, rating, `expected_bug` (`{ module, feature, blocking }` or null), `expected_requests` (keys of `golden_evolutions`). |

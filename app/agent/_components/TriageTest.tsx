@@ -39,7 +39,7 @@ export default function TriageTest({ llmConfigured }: { llmConfigured: boolean }
           disabled={running}
           className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {running ? "Test en cours…" : "Tester sur les 68 feedbacks de démo"}
+          {running ? "Test en cours…" : "Tester sur le jeu de référence"}
         </button>
         <span className="text-sm text-zinc-500">
           {llmConfigured ? "Environ 4 appels au modèle. Testez avant et après une modification pour comparer." : "Sans clé LLM : le test mesure le tri par mots-clés, les consignes en texte ne sont pas utilisées."}

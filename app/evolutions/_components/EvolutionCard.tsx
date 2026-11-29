@@ -3,6 +3,7 @@
 import { formulaLabel, priorityScore, type FormulaConfig } from "../_lib/formula";
 import type { Evolution } from "../_lib/types";
 import RiceSummary from "./RiceSummary";
+import { riceOrigin } from "../_lib/rice-source";
 import { FIT_META, KIND_META, STATUS_META, TREND_META } from "./ui";
 
 interface EvolutionCardProps {
@@ -46,6 +47,21 @@ export default function EvolutionCard({ evolution, formula, names, selected, onS
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${kind.className}`}>{kind.label}</span>
             {where && <span className="text-xs text-zinc-500">{where}</span>}
+            {riceOrigin(evolution.riceSource, evolution.riceRationale) === "rules" && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" title="RICE estimé par règles, sans LLM">
+                Sans LLM
+              </span>
+            )}
+            {riceOrigin(evolution.riceSource, evolution.riceRationale) === "missing" && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" title="Le modèle n'a pas estimé ce besoin : valeurs neutres">
+                RICE non estimé
+              </span>
+            )}
+            {evolution.poToReview.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" title="L'agent ne propose plus la valeur que vous aviez corrigée">
+                RICE à revoir
+              </span>
+            )}
             {evolution.strategicFit && evolution.strategicFit !== "neutral" && (
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${FIT_META[evolution.strategicFit].className}`} title={evolution.strategicFitReason ?? undefined}>
                 {FIT_META[evolution.strategicFit].label}

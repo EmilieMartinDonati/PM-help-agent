@@ -25,7 +25,7 @@ export async function saveStrategyAction(patch: unknown): Promise<{ ok: true; va
       // A new strategy: re-judge the alignment of the evolutions, after the response.
       after(() => alignEvolutions().catch((error) => console.error("[evolutions alignment]", error)));
     }
-    revalidatePath("/configuration");
+    revalidatePath("/configuration/strategie");
     revalidatePath("/evolutions");
     return { ok: true, value };
   } catch (error) {

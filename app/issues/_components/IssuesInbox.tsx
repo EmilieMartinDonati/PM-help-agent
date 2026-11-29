@@ -6,14 +6,15 @@ import { DevOnly } from "@/app/components/dev-mode";
 import { loadFeedbackPage, refreshInbox, sendTestBugAlert, simulateFeedback } from "../actions";
 import type { FeedbackCounts, FeedbackPage } from "../_lib/store";
 import type { EmailSyncResult } from "../_lib/gmail";
-import { FEEDBACK_SOURCES, type Feedback, type FeedbackSource } from "../_lib/types";
+import { CATEGORY_LABELS, FEEDBACK_CATEGORIES, inCategory, type Feedback, type FeedbackCategory, type FeedbackSource } from "../_lib/types";
 import FeedbackCard from "./FeedbackCard";
 import { formatTime, SOURCE_META } from "./source-meta";
 
 /** How often the page fetches new emails and refreshes the list. */
 const POLL_INTERVAL_MS = 60_000;
 
-type Filter = FeedbackSource | "all";
+/** One list per tab; the Demandes tab has two (waiting for an analysis, or all). */
+export type ListKey = "requests:pending" | "requests:all" | Exclude<FeedbackCategory, "requests">;
 interface LoadedPages {
   items: Feedback[];
   /** Offset of the next page on the server. */
@@ -29,8 +30,8 @@ function mergeFeedbacks(fresh: Feedback[], loaded: Feedback[]): Feedback[] {
 }
 
 interface IssuesInboxProps {
-  /** First 20 feedbacks, all channels (refreshed every minute). */
-  firstPage: FeedbackPage;
+  /** First 20 feedbacks of each list (refreshed every minute). */
+  firstPages: Record<ListKey, FeedbackPage>;
   /** Counters over all feedbacks. */
   counts: FeedbackCounts;
   /** Module and feature names by id. */
@@ -50,7 +51,7 @@ type SyncState =
   | { kind: "error"; message: string; lastSyncedAt?: string };
 
 export default function IssuesInbox({
-  firstPage,
+  firstPages,
   counts,
   catalog,
   slackConfigured,
@@ -61,8 +62,12 @@ export default function IssuesInbox({
   feedbackAddress,
 }: IssuesInboxProps) {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [pages, setPages] = useState<Partial<Record<Filter, LoadedPages>>>({});
+  const [category, setCategory] = useState<FeedbackCategory>("requests");
+  // Demandes: by default, only those not yet grouped into an evolution.
+  const [pendingOnly, setPendingOnly] = useState(true);
+  const pending = category === "requests" && pendingOnly;
+  const [pages, setPages] = useState<Partial<Record<ListKey, LoadedPages>>>({});
+  const key: ListKey = category === "requests" ? (pendingOnly ? "requests:pending" : "requests:all") : category;
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -146,18 +151,22 @@ export default function IssuesInbox({
     pending: counts.pendingTriage,
   };
 
-  const loaded = pages[filter];
-  const fresh = filter === "all" ? firstPage.items : firstPage.items.filter((f) => f.source === filter);
-  const visible = useMemo(() => mergeFeedbacks(fresh, loaded?.items ?? []), [fresh, loaded]);
-  // "All" starts after the server's first page; a single channel starts from scratch.
-  const nextOffset = loaded?.offset ?? (filter === "all" ? firstPage.items.length : 0);
-  const hasMore = loaded?.hasMore ?? (filter === "all" ? firstPage.hasMore : true);
+  const loaded = pages[key];
+  const first = firstPages[key];
+  const visible = useMemo(
+    // A feedback triaged or analyzed since it was loaded leaves the lists it no longer belongs to.
+    () => mergeFeedbacks(first.items, loaded?.items ?? []).filter((f) => inCategory(f, category, pending)),
+    [first, loaded, category, pending],
+  );
+  // The server gives the first page of each list; the next ones load on scroll.
+  const nextOffset = loaded?.offset ?? first.items.length;
+  const hasMore = loaded?.hasMore ?? first.hasMore;
 
   const loadMore = useCallback(async () => {
     if (loadingRef.current || !hasMore) return;
     loadingRef.current = true;
     setLoadingMore(true);
-    const page = await loadFeedbackPage(filter, nextOffset).catch(() => null);
+    const page = await loadFeedbackPage(category, nextOffset, pending).catch(() => null);
     loadingRef.current = false;
     setLoadingMore(false);
     if (!page) {
@@ -166,9 +175,9 @@ export default function IssuesInbox({
     }
     setPages((current) => ({
       ...current,
-      [filter]: { items: [...(current[filter]?.items ?? []), ...page.items], offset: nextOffset + page.items.length, hasMore: page.hasMore },
+      [key]: { items: [...(current[key]?.items ?? []), ...page.items], offset: nextOffset + page.items.length, hasMore: page.hasMore },
     }));
-  }, [filter, nextOffset, hasMore]);
+  }, [category, key, pending, nextOffset, hasMore]);
 
   // Infinite scroll: load the next 20 when the bottom of the list comes into view.
   const loadMoreRef = useRef(loadMore);
@@ -181,7 +190,7 @@ export default function IssuesInbox({
     const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMoreRef.current(), { rootMargin: "400px" });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [filter, hasMore]);
+  }, [key, hasMore]);
 
   return (
     <div className="flex flex-1 flex-col gap-4 bg-zinc-50 px-6 pb-10 dark:bg-black">
@@ -293,31 +302,64 @@ export default function IssuesInbox({
         </div>
       </section>
 
-      <div role="tablist" aria-label="Filtrer par canal" className="flex flex-wrap items-center gap-1">
-        {(["all", ...FEEDBACK_SOURCES] as const).map((value) => {
-          const label = value === "all" ? "Tous" : SOURCE_META[value].plural;
-          const count = value === "all" ? counts.total : counts.bySource[value];
+      <div role="tablist" aria-label="Type de feedback" className="flex flex-wrap items-center gap-1">
+        {FEEDBACK_CATEGORIES.map((value) => {
+          const count = { requests: counts.requests, bugs: counts.nonCriticalBugs, critical: counts.critical, other: counts.other }[value];
           return (
             <button
               key={value}
               type="button"
               role="tab"
-              aria-selected={filter === value}
-              onClick={() => setFilter(value)}
-              className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
-                filter === value
+              aria-selected={category === value}
+              onClick={() => setCategory(value)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+                category === value
                   ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                   : "text-zinc-600 hover:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-800"
               }`}
             >
-              {label} <span className="opacity-60">{count}</span>
+              {value === "critical" && <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" />}
+              {CATEGORY_LABELS[value]} <span className="opacity-60">{count}</span>
             </button>
           );
         })}
         {isRefreshing && <span className="ml-2 text-xs text-zinc-500">Actualisation…</span>}
+        {category === "requests" && (
+          <div role="radiogroup" aria-label="Demandes affichées" className="ml-auto flex items-center gap-3 text-xs">
+            {([
+              [true, `En attente d'analyse · ${counts.pendingRequests}`, "Demandes pas encore regroupées en évolutions"],
+              [false, "Toutes", "Toutes les demandes reçues"],
+            ] as const).map(([value, text, hint]) => (
+              <button
+                key={text}
+                type="button"
+                role="radio"
+                aria-checked={pendingOnly === value}
+                title={hint}
+                onClick={() => setPendingOnly(value)}
+                className={`underline-offset-4 transition-colors ${pendingOnly === value ? "font-medium text-zinc-900 underline dark:text-zinc-100" : "text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {visible.length === 0 && !hasMore ? (
+      {visible.length === 0 && !hasMore && counts.total > 0 ? (
+        <div className="rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
+          {pending ? (
+            <>
+              Aucune demande en attente : elles sont toutes regroupées en évolutions.{" "}
+              <button type="button" onClick={() => setPendingOnly(false)} className="font-medium text-zinc-700 underline underline-offset-2 dark:text-zinc-300">
+                Voir toutes les demandes
+              </button>
+            </>
+          ) : (
+            EMPTY[category]
+          )}
+        </div>
+      ) : visible.length === 0 && !hasMore ? (
         <div className="rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
           Aucun feedback pour l&apos;instant. Envoyez un email à <strong>{feedbackAddress}</strong> ou simulez un avis
           Trustpilot ou un ticket Gorgias.
@@ -359,3 +401,10 @@ function ChannelCard({ source, count, children }: { source: FeedbackSource; coun
     </div>
   );
 }
+
+const EMPTY: Record<FeedbackCategory, string> = {
+  requests: "Aucune demande de fonctionnalité pour l'instant.",
+  bugs: "Aucun bug signalé.",
+  critical: "Aucun bug critique : rien n'a été envoyé dans #dev.",
+  other: "Rien d'autre : chaque feedback est une demande ou un bug.",
+};

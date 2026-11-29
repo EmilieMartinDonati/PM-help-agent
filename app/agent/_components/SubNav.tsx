@@ -2,21 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useDevMode } from "@/app/components/dev-mode";
 
 const TABS = [
   { href: "/agent/triage", label: "Tri" },
   { href: "/agent/analysis", label: "Analyse" },
   { href: "/agent/user-stories", label: "User stories" },
-  { href: "/agent/quality", label: "Qualité", dev: true },
 ] as const;
 
 export default function SubNav() {
   const pathname = usePathname();
-  const [devMode] = useDevMode();
   return (
     <nav aria-label="Règles de l'agent" className="mt-4 flex gap-6">
-      {TABS.filter((tab) => !("dev" in tab) || devMode || pathname.startsWith(tab.href)).map((tab) => {
+      {TABS.map((tab) => {
         const active = pathname.startsWith(tab.href);
         return (
           <Link

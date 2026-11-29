@@ -14,8 +14,11 @@ const PERIODS = [
 const UNIT: Record<LlmUsageKind, string> = {
   triage: "par feedback trié",
   analysis: "par feedback analysé",
+  grouping: "par feedback regroupé",
+  rice: "par évolution estimée",
   alignment: "par évolution évaluée",
   user_stories: "par story",
+  user_stories_review: "par story relue",
   configuration: "par message",
   eval_triage: "par feedback rejoué",
   eval_analysis: "par feedback rejoué",

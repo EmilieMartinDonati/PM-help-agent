@@ -2,6 +2,8 @@ import type { Module } from "@/app/configuration/_lib/types";
 import type { AnalysisEvolution } from "./analysis-schema";
 import { GOLDEN_RICE, REQUEST_TOPICS, type RequestTopic } from "@/app/issues/_lib/simulated-data";
 import type { AnalysisInput, ExistingEvolutionBrief } from "./analysis-llm";
+import { requestSignalsFromLegacy, type Clarity, type RequestSignals } from "./rice-signals";
+import { RULES_RATIONALE } from "./rice-source";
 
 /*
  * Keyword grouping used without an LLM key, so the demo works anyway. It only
@@ -36,27 +38,31 @@ const TOPICS: Topic[] = [
   { title: "Intégration Slack", problem: "Des clients ne savent pas que l'intégration Slack existe.", pattern: /\bslack\b/, featureName: "Intégration Slack", kind: "already_exists", impact: 0.5, effortSize: "XS" },
 ];
 
+const LEVEL_OF_IMPACT: Record<number, AnalysisEvolution["overallImpact"]> = { 0.25: "minimal", 0.5: "low", 1: "medium", 2: "high", 3: "massive" };
+
 function normalize(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
 /*
  * Without an LLM, the signals of the known demo topics are the golden ones
- * (the rules were written on the same data); anything else gets neutral ones.
+ * (the rules were written on the same data); anything else is unknown.
  */
-function signalsFor(title: string): Pick<AnalysisEvolution, "blocking" | "frequency" | "breadth" | "clarity" | "agreement"> {
+function signalsFor(title: string): { request: RequestSignals; clarity: Clarity; agreement: AnalysisEvolution["agreement"] } {
   const topic = (Object.keys(REQUEST_TOPICS) as RequestTopic[]).find((t) => REQUEST_TOPICS[t].label === title);
   const golden = topic ? GOLDEN_RICE[topic] : null;
   return golden
-    ? { blocking: golden.blocking, frequency: golden.frequency, breadth: golden.breadth, clarity: golden.clarity, agreement: "same" }
-    : { blocking: "workaround", frequency: "weekly", breadth: "team", clarity: "partial", agreement: "similar" };
+    ? { request: { ...requestSignalsFromLegacy(golden), workaroundCost: golden.workaroundCost ?? "none", businessStakes: golden.businessStakes ?? "none" }, clarity: golden.clarity, agreement: "same" }
+    : { request: requestSignalsFromLegacy({ blocking: "unknown", frequency: "unknown", breadth: "unknown" }), clarity: "partial", agreement: "similar" };
 }
 
 export function heuristicAnalysis(feedbacks: AnalysisInput[], existing: ExistingEvolutionBrief[], modules: Module[]): AnalysisEvolution[] {
   const result: AnalysisEvolution[] = [];
   const byTitle = new Map<string, AnalysisEvolution>();
 
-  const add = (topic: Omit<Topic, "pattern">, feedback: AnalysisInput) => {
+  const add = (topic: Omit<Topic, "pattern">, feedback: AnalysisInput, matched: boolean) => {
+    // Without an LLM, every request of a topic gets the reference signals of that topic.
+    const { request, clarity, agreement } = signalsFor(topic.title);
     let entry = byTitle.get(topic.title);
     if (!entry) {
       const known = existing.find((e) => e.title === topic.title);
@@ -70,15 +76,19 @@ export function heuristicAnalysis(feedbacks: AnalysisInput[], existing: Existing
         kind: topic.kind,
         moduleId: target?.id ?? null,
         featureId: feature?.id ?? null,
-        ...signalsFor(topic.title),
+        agreement,
+        overallImpact: LEVEL_OF_IMPACT[topic.impact] ?? "medium",
         effortSize: topic.effortSize,
-        rationale: "Regroupement par mots-clés (tri sans LLM) : valeurs par défaut à ajuster.",
+        rationale: RULES_RATIONALE,
+        // Keywords prove a shared topic, not a shared need; an unknown request is its own group.
+        groupingConfidence: matched ? "medium" : "low",
+        groupingDifferences: null,
         sources: [],
       };
       byTitle.set(topic.title, entry);
       result.push(entry);
     }
-    entry.sources.push({ feedbackId: feedback.id, quote: feedback.body.replace(/\s+/g, " ").slice(0, 160) });
+    entry.sources.push({ feedbackId: feedback.id, quote: feedback.body.replace(/\s+/g, " ").slice(0, 160), clarity, signals: request });
   };
 
   for (const feedback of feedbacks) {
@@ -86,9 +96,9 @@ export function heuristicAnalysis(feedbacks: AnalysisInput[], existing: Existing
     // "We're moving from Slack to Teams" is a Teams request.
     const topics = TOPICS.filter((t) => t.pattern.test(text) && !(t.title === "Intégration Slack" && /\bteams\b/.test(text)));
     if (topics.length === 0) {
-      add({ title: feedback.subject?.trim() || "Demande à qualifier", problem: "", featureName: null, kind: "new_feature", impact: 1, effortSize: "M" }, feedback);
+      add({ title: feedback.subject?.trim() || "Demande à qualifier", problem: "", featureName: null, kind: "new_feature", impact: 1, effortSize: "M" }, feedback, false);
     } else {
-      topics.forEach((t) => add(t, feedback));
+      topics.forEach((t) => add(t, feedback, true));
     }
   }
   return result;

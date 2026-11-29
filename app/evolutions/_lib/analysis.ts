@@ -3,18 +3,19 @@ import { instructionsBlock } from "@/app/agent/_lib/rules";
 import { getRuleSet } from "@/app/agent/_lib/store";
 import { getModules } from "@/app/configuration/_lib/repository";
 import { listPendingRequests, markAnalyzed } from "@/app/issues/_lib/store";
-import { resolveModel } from "@/lib/llm";
+import { analysisModelsLabel, resolveAnalysisModels, resolveModel } from "@/lib/llm";
 import { alignEvolutions } from "./alignment";
 import { ANALYSIS_BATCH_SIZE, analyzeWithLlm } from "./analysis-llm";
 import { planAnalysis } from "./analysis-plan";
 import { heuristicAnalysis } from "./heuristic-analysis";
-import { companyKey } from "./rice-signals";
+import { companyKey, requestSignalsFromLegacy } from "./rice-signals";
 import { addSources, createEvolution, createRun, finishRun, getLatestRun, listEvolutions, refreshEvolution, type RunResult } from "./store";
 
 /*
  * Evolutions analysis: groups the feature requests not analyzed yet into
  * evolutions (new or existing), by batches. Triggered by the button or by
- * the cron (twice a day). Each feedback is read once by the LLM here.
+ * the cron (twice a day). Two LLM calls per batch (analysis-llm.ts): the
+ * grouping, then the RICE signals of the groups found.
  */
 
 const MAX_BATCHES_PER_RUN = 3;
@@ -31,8 +32,8 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
     return { status: "already_running" };
   }
 
-  const resolved = resolveModel();
-  const model = resolved?.label ?? "rules";
+  const models = resolveAnalysisModels();
+  const model = analysisModelsLabel(models) ?? "rules";
   const ruleSet = await getRuleSet("analysis");
   const instructions = instructionsBlock(ruleSet.instructions);
   const runId = await createRun(trigger, model, ruleSet.version);
@@ -50,8 +51,10 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
       const existing = evolutions.map((e) => ({ id: e.id, title: e.title, summary: e.summary, kind: e.kind }));
 
       let answer;
-      if (resolved) {
-        const llm = await analyzeWithLlm(pending, existing, modules, resolved, instructions);
+      if (models) {
+        // The RICE call re-reads what earlier requests said about the evolutions they join.
+        const existingQuotes = Object.fromEntries(evolutions.map((e) => [e.id, e.sources.map((s) => s.quote)]));
+        const llm = await analyzeWithLlm(pending, existing, modules, models, instructions, existingQuotes);
         answer = llm.evolutions;
         result.inputTokens += llm.usage.inputTokens;
         result.outputTokens += llm.usage.outputTokens;
@@ -66,6 +69,14 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
         bodies: Object.fromEntries(pending.map((f) => [f.id, f.body])),
         companyOf: Object.fromEntries(pending.map((f) => [f.id, companyKey({ authorEmail: f.authorEmail, authorName: f.authorName, feedbackId: f.id })])),
         existingCompanies: Object.fromEntries(evolutions.map((e) => [e.id, e.sources.map(companyKey)])),
+        existingClarities: Object.fromEntries(evolutions.map((e) => [e.id, e.sources.map((s) => s.clarity)])),
+        // Requests linked before the per-request signals: their evolution's signals stand for them.
+        existingRequestSignals: Object.fromEntries(
+          evolutions.map((e) => {
+            const own = e.aiSignals ?? e.signals;
+            return [e.id, e.sources.map((s) => s.signals ?? (own ? requestSignalsFromLegacy(own) : null))];
+          }),
+        ),
       });
 
       for (const create of plan.creates) {
@@ -84,7 +95,7 @@ export async function runEvolutionAnalysis(trigger: "manual" | "cron"): Promise<
 
     // Then the strategic alignment of new evolutions (and of all of them if the strategy changed).
     try {
-      const alignment = await alignEvolutions(resolved);
+      const alignment = await alignEvolutions(resolveModel());
       result.inputTokens += alignment.inputTokens;
       result.outputTokens += alignment.outputTokens;
       if (alignment.judged) console.log(`[evolutions analysis] alignement : ${alignment.judged} évolutions évaluées`);

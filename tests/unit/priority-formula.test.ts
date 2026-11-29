@@ -85,9 +85,9 @@ describe("enrichment", () => {
   const base = {
     id: "e1", title: "", problem: "", summary: "", kind: "improvement", moduleId: target.id, featureId: feature.id, status: "to_review",
     rice: { reach: null, impact: 1, confidence: 1, effort: 1 }, riceRationale: "", poEditedFields: [], createdAt: "", updatedAt: "",
-    strategicFit: null, strategicFitReason: null, strategyVersion: null, premiumRequests: 0, criticity: null, signals: null, companies: 0,
+    strategicFit: null, aiStrategicFit: null, strategicFitReason: null, strategyVersion: null, groupingConfidence: null, groupingDifferences: null, aiSignals: null, aiEffortSize: null, poOverrides: {}, poToReview: [], riceSource: null, premiumRequests: 0, criticity: null, signals: null, companies: 0,
     stats: { requests: 2, last7Days: 0, last30Days: 0, previous30Days: 0, trend: "stable", byChannel: { email: 2, trustpilot: 0, gorgias: 0 }, averageRating: null, lastRequestAt: null },
-    sources: ["x@acme.fr", "y@other.fr"].map((authorEmail, i) => ({ feedbackId: `f${i}`, quote: "", source: "email", authorName: null, authorEmail, subject: null, body: "", rating: null, receivedAt: "", sourceUrl: null })),
+    sources: ["x@acme.fr", "y@other.fr"].map((authorEmail, i) => ({ feedbackId: `f${i}`, quote: "", source: "email", authorName: null, authorEmail, subject: null, body: "", rating: null, receivedAt: "", sourceUrl: null, clarity: null, signals: null })),
   } as Evolution;
 
   it("takes the feature criticity, else the target's, and counts premium requests", () => {

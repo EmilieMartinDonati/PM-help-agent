@@ -1,9 +1,16 @@
-import type { EvolutionKind, EvolutionStatus, StrategicFit } from "../_lib/types";
+import type { EvolutionKind, EvolutionStatus, GroupingConfidence, StrategicFit } from "../_lib/types";
 
 export const KIND_META: Record<EvolutionKind, { label: string; className: string }> = {
   new_feature: { label: "Nouveau besoin", className: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300" },
   improvement: { label: "Amélioration", className: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" },
   already_exists: { label: "Existe déjà", className: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
+};
+
+/** Confidence of the grouping call in its own grouping. */
+export const GROUPING_META: Record<GroupingConfidence, { label: string; dot: string }> = {
+  high: { label: "Regroupement sûr", dot: "bg-emerald-500" },
+  medium: { label: "Regroupement probable", dot: "bg-amber-500" },
+  low: { label: "Regroupement à vérifier", dot: "bg-pink-500" },
 };
 
 export const FIT_META: Record<StrategicFit, { label: string; className: string }> = {

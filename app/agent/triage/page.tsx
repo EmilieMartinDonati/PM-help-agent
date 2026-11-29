@@ -49,7 +49,7 @@ async function TriageRules() {
       </Section>
 
       <DevOnly>
-      <Section title="Mesurer l'effet des règles" description="Le tri est rejoué sur les feedbacks de démo, dont on connaît la bonne réponse.">
+      <Section title="Mesurer l'effet des règles" description="Le tri est rejoué sur les feedbacks du jeu de référence (onglet Qualité), dont on connaît la bonne réponse.">
         <TriageTest llmConfigured={isLlmConfigured()} />
       </Section>
       </DevOnly>

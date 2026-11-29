@@ -7,16 +7,19 @@
  *   npm run eval:triage              # LLM (GROQ_API_KEY / MISTRAL_API_KEY), else rules
  *   npm run eval:triage -- --rules   # force the rule-based triage
  */
-import { buildRuleSet, defaultTriageSettings } from "../app/agent/_lib/rules";
-import { evaluateTriage } from "../app/agent/_lib/triage-eval";
-import { mockModules } from "../app/configuration/_lib/mock-modules";
-import { criticalThreshold } from "../app/issues/_lib/triage-rules";
-import { resolveModel } from "../lib/llm";
-import { withLlmScope } from "../lib/llm-usage";
+import { buildRuleSet, defaultTriageSettings } from "../../app/agent/_lib/rules";
+import { evaluateTriage } from "../../app/agent/_lib/triage-eval";
+import { mockModules } from "../../app/configuration/_lib/mock-modules";
+import { criticalThreshold } from "../../app/issues/_lib/triage-rules";
+import { resolveModel } from "../../lib/llm";
+import { withLlmScope } from "../../lib/llm-usage";
+import { loadGolden } from "./load-golden.mjs";
 
 const resolved = process.argv.includes("--rules") ? null : resolveModel();
 const ruleSet = buildRuleSet("triage", defaultTriageSettings(criticalThreshold()), []);
-const r = await withLlmScope("eval_triage", () => evaluateTriage(mockModules, ruleSet, resolved));
+const golden = await loadGolden();
+console.log(`Jeu de référence : ${golden.from} · ${golden.dataset.feedbacks.length} feedbacks`);
+const r = await withLlmScope("eval_triage", () => evaluateTriage(mockModules, ruleSet, resolved, golden.dataset));
 
 const pct = (n: number, d: number) => `${n}/${d} (${Math.round((n / d) * 100)} %)`;
 console.log(`Tri : ${r.mode} · seuil de criticité ${ruleSet.settings!.criticalThreshold} · ${r.total} feedbacks · ${r.durationMs} ms`);

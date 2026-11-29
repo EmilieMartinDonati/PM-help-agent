@@ -43,19 +43,32 @@ export const REQUEST_TOPICS = {
  * of each topic. Impact and confidence follow from the signals by the code
  * (rice-signals.ts); effort is a judgment, with one size of tolerance in the
  * evaluation. To review and adjust: this is the reference the model is
- * measured against (npm run eval:rice, Agent → Qualité).
+ * measured against (npm run eval:rice, onglet Qualité).
  */
-export const GOLDEN_RICE: Record<RequestTopic, { blocking: "blocking" | "workaround" | "comfort"; frequency: "daily" | "weekly" | "occasional"; breadth: "team" | "individual"; clarity: "explicit" | "partial" | "solution_only"; effortSize: "XS" | "S" | "M" | "L" | "XL" }> = {
-  "export-excel-pdf": { blocking: "workaround", frequency: "weekly", breadth: "team", clarity: "partial", effortSize: "S" },
+export const GOLDEN_RICE: Record<
+  RequestTopic,
+  {
+    blocking: "blocking" | "workaround" | "comfort";
+    frequency: "daily" | "weekly" | "monthly" | "occasional";
+    breadth: "team" | "individual";
+    clarity: "explicit" | "partial" | "solution_only";
+    effortSize: "XS" | "S" | "M" | "L" | "XL";
+    /** Default none. */
+    workaroundCost?: "none" | "minutes" | "hours_weekly" | "external_or_errors";
+    /** Default none. */
+    businessStakes?: "none" | "long_wait" | "churn_risk" | "deal_blocked";
+  }
+> = {
+  "export-excel-pdf": { blocking: "workaround", frequency: "weekly", breadth: "team", clarity: "partial", effortSize: "S", businessStakes: "long_wait" },
   "mobile-app": { blocking: "blocking", frequency: "daily", breadth: "team", clarity: "explicit", effortSize: "XL" },
   "offline-mode": { blocking: "blocking", frequency: "occasional", breadth: "team", clarity: "explicit", effortSize: "XL" },
   "teams-integration": { blocking: "comfort", frequency: "daily", breadth: "team", clarity: "partial", effortSize: "M" },
-  "recurring-tasks": { blocking: "workaround", frequency: "weekly", breadth: "team", clarity: "explicit", effortSize: "M" },
-  "gantt-critical-path": { blocking: "workaround", frequency: "weekly", breadth: "individual", clarity: "explicit", effortSize: "M" },
+  "recurring-tasks": { blocking: "workaround", frequency: "weekly", breadth: "team", clarity: "explicit", effortSize: "M", workaroundCost: "hours_weekly" },
+  "gantt-critical-path": { blocking: "workaround", frequency: "weekly", breadth: "individual", clarity: "explicit", effortSize: "M", workaroundCost: "external_or_errors" },
   "notification-digest": { blocking: "comfort", frequency: "daily", breadth: "team", clarity: "explicit", effortSize: "S" },
   "dark-mode": { blocking: "comfort", frequency: "daily", breadth: "individual", clarity: "solution_only", effortSize: "M" },
   "import-tools": { blocking: "blocking", frequency: "occasional", breadth: "team", clarity: "explicit", effortSize: "L" },
-  "calendar-sync": { blocking: "workaround", frequency: "daily", breadth: "individual", clarity: "explicit", effortSize: "M" },
+  "calendar-sync": { blocking: "workaround", frequency: "daily", breadth: "individual", clarity: "explicit", effortSize: "M", workaroundCost: "minutes" },
   "automation-rules": { blocking: "workaround", frequency: "daily", breadth: "team", clarity: "partial", effortSize: "L" },
   "guest-permissions": { blocking: "workaround", frequency: "occasional", breadth: "team", clarity: "explicit", effortSize: "S" },
   "slack-integration": { blocking: "comfort", frequency: "daily", breadth: "team", clarity: "solution_only", effortSize: "XS" },

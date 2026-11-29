@@ -7,10 +7,12 @@ import type { generateText, LanguageModel } from "ai";
  * - GROQ_MODEL (default openai/gpt-oss-20b). Groq only enforces a JSON schema
  *   on gpt-oss, Qwen and Muse models; Llama models (e.g. llama-3.3-70b-versatile)
  *   fall back to plain JSON mode, still validated by zod afterwards.
+ * - GROUPING_MODEL and RICE_MODEL (default GROQ_MODEL): the two calls of the
+ *   evolutions analysis, so each step can get its own model.
  * - STORY_MODEL (default openai/gpt-oss-120b): user stories only.
  * - MISTRAL_MODEL (default mistral-small-latest). Needs pay-as-you-go billing.
  *
- * Not marked server-only so scripts (scripts/eval-triage.mts) can use it; it
+ * Not marked server-only so scripts (scripts/evals/eval-triage.mts) can use it; it
  * only reads server-side environment variables.
  */
 
@@ -43,10 +45,44 @@ function mistralModel(): ResolvedModel {
   return { label: `mistral/${id}`, model: mistral(id), schemaInPrompt: false };
 }
 
+const defaultGroqId = () => process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+
 export function resolveModel(): ResolvedModel | null {
-  if (process.env.GROQ_API_KEY) return groqModel(process.env.GROQ_MODEL || "openai/gpt-oss-20b", "low");
+  if (process.env.GROQ_API_KEY) return groqModel(defaultGroqId(), "low");
   if (process.env.MISTRAL_API_KEY) return mistralModel();
   return null;
+}
+
+/** Evolutions analysis, call 1: grouping the requests. GROUPING_MODEL (default: GROQ_MODEL). */
+export function resolveGroupingModel(): ResolvedModel | null {
+  if (process.env.GROQ_API_KEY) return groqModel(process.env.GROUPING_MODEL || defaultGroqId(), "low");
+  if (process.env.MISTRAL_API_KEY) return mistralModel();
+  return null;
+}
+
+/** Evolutions analysis, call 2: the RICE signals of each group. RICE_MODEL (default: GROQ_MODEL). */
+export function resolveRiceModel(): ResolvedModel | null {
+  if (process.env.GROQ_API_KEY) return groqModel(process.env.RICE_MODEL || defaultGroqId(), "low");
+  if (process.env.MISTRAL_API_KEY) return mistralModel();
+  return null;
+}
+
+/** One model per step of the evolutions analysis. */
+export interface AnalysisModels {
+  grouping: ResolvedModel;
+  rice: ResolvedModel;
+}
+
+export function resolveAnalysisModels(): AnalysisModels | null {
+  const grouping = resolveGroupingModel();
+  const rice = resolveRiceModel();
+  return grouping && rice ? { grouping, rice } : null;
+}
+
+/** For runs and logs: "groq/x", or "regroupement groq/x · RICE groq/y" when they differ. */
+export function analysisModelsLabel(models: AnalysisModels | null): string | null {
+  if (!models) return null;
+  return models.grouping.label === models.rice.label ? models.grouping.label : `regroupement ${models.grouping.label} · RICE ${models.rice.label}`;
 }
 
 /**

@@ -6,7 +6,7 @@ import { sendTestAlert } from "./_lib/bug-alerts";
 import { ingestGorgias, ingestTrustpilot } from "./_lib/ingest";
 import { buildGorgiasPayload, buildTrustpilotPayload } from "./_lib/simulator";
 import { countFeedbacks, listFeedbackPage, type FeedbackPage } from "./_lib/store";
-import { FEEDBACK_SOURCES, type FeedbackSource } from "./_lib/types";
+import { FEEDBACK_CATEGORIES, type FeedbackCategory } from "./_lib/types";
 import { triagePending, type TriageStats } from "./_lib/triage";
 
 /*
@@ -58,10 +58,10 @@ export async function sendTestBugAlert(): Promise<{ ok: true } | { ok: false; er
 }
 
 /** Next page of the Issues list (infinite scroll), for all channels or one. */
-export async function loadFeedbackPage(source: FeedbackSource | "all", offset: number): Promise<FeedbackPage | null> {
-  if ((source !== "all" && !FEEDBACK_SOURCES.includes(source)) || !Number.isInteger(offset) || offset < 0) return null;
+export async function loadFeedbackPage(category: FeedbackCategory, offset: number, pending = false): Promise<FeedbackPage | null> {
+  if (!FEEDBACK_CATEGORIES.includes(category) || !Number.isInteger(offset) || offset < 0 || typeof pending !== "boolean") return null;
   try {
-    return await listFeedbackPage({ source: source === "all" ? undefined : source, offset });
+    return await listFeedbackPage({ category, offset, pending });
   } catch (error) {
     console.error("[issues] page load failed", error);
     return null;

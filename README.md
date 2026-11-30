@@ -1,4 +1,4 @@
-# thiga_agent_test
+# thiga_agent
 
 An app destined to help product owner parse customer feedbacks and assign them priorities. 
 

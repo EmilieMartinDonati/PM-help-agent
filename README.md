@@ -1,55 +1,27 @@
 # thiga_agent_test
 
-Next.js app (App Router) with Supabase as the database.
+An app destined to help product owner parse customer feedbacks and assign them priorities. 
 
-## Getting started
+## Agents
 
-```bash
-npm install
-npm run dev
-```
+We've split the agents into different usages, so as to be able to switch model and providers (to reduce costs and adjust aquality): 
 
-Open http://localhost:3000. Without Supabase settings, the Configuration page runs in **demo mode**: it shows mock data and nothing is saved.
+Our agents are dedicated to : 
 
-## Connect Supabase
+### triage : assigning a nature to a customer feedback (bug, request, opinion, usage help). A small model, operating as soon as the feedbacks arrives in our custom inbox.
 
-### 1. Create the project
+### grouping : creates topics federating multiple customers feedbacks whose main message actually have the same object. The LLM is granted access to the product features so they can estimate which part of the product the bug or request is about. Topics are incremented and updated with incoming messages. 
 
-Create a project on [supabase.com](https://supabase.com/dashboard).
+Grouping of bugs happens on the fly, as soon as a message is triaged as bug. However, for feedbacks of other natures (feature requests, opinions), a cron handles the grouping twice a day, considering there's no urgency. If the Product owner visits the website in the meantime, he can initiate a pending grouping via a CTA button.
 
-### 2. Create the tables
+### rice : for topics grouping feedbacks of nature "feature_request", the LLM calculates rice signals.
 
-In the dashboard, open **SQL Editor** and run, in this order:
+The LLM onoy calculates the RICE signals for each feedbacks. It's the code that compute the Reach, Impact, and Confidence, as well as the strategic alignement.
+The code applies any personalized critera formula chosen by the tennant in "Paramètres".
 
-1. `supabase/migrations/20261126180000_create_modules_and_features.sql`: the `modules` and `features` tables, RLS and the `save_configuration` function.
-2. `supabase/seed.sql`: demo data (a HubSpot-like SaaS). Optional.
+### Effort : this parameter of the RICE is computed separately for now, in the hope that we will be able to read from github speeific elements of the sAAS repository (the package.json or design system for examples) to fine-tune the effort required for development.
 
-With the Supabase CLI instead (migrations only):
-
-```bash
-npx supabase login
-npx supabase init          # once: creates supabase/config.toml
-npx supabase link --project-ref <your-project-ref>
-npx supabase db push
-```
-
-### 3. Add the keys
-
-```bash
-cp .env.example .env.local
-```
-
-Fill in `.env.local` from the dashboard (**Project Settings → API Keys**, and the project URL):
-
-| Variable | Where it is used |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Browser and server |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser and server, limited by RLS |
-| `SUPABASE_SECRET_KEY` | Server only, bypasses RLS. Never expose it to the browser |
-
-Restart `npm run dev`. The Configuration page now reads from and saves to Supabase.
-
-On Vercel, add the same three variables in **Project Settings → Environment Variables**.
+### Redacting user stories.
 
 ## Issues tab: listening to customer feedback
 

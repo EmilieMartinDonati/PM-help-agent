@@ -8,20 +8,23 @@ We've split the agents into different usages, so as to be able to switch model a
 
 Our agents are dedicated to : 
 
-### triage : assigning a nature to a customer feedback (bug, request, opinion, usage help). A small model, operating as soon as the feedbacks arrives in our custom inbox.
+#### Triage.
+Assigning a nature to a customer feedback (bug, request, opinion, usage help). A small model, operating as soon as the feedbacks arrives in our custom inbox.
 
-### grouping : creates topics federating multiple customers feedbacks whose main message actually have the same object. The LLM is granted access to the product features so they can estimate which part of the product the bug or request is about. Topics are incremented and updated with incoming messages. 
+#### Grouping
+Creating topics federating multiple customers feedbacks whose main message actually have the same object. The LLM is granted access to the product features so they can estimate which part of the product the bug or request is about. Topics are incremented and updated with incoming messages. 
 
 Grouping of bugs happens on the fly, as soon as a message is triaged as bug. However, for feedbacks of other natures (feature requests, opinions), a cron handles the grouping twice a day, considering there's no urgency. If the Product owner visits the website in the meantime, he can initiate a pending grouping via a CTA button.
 
-### rice : for topics grouping feedbacks of nature "feature_request", the LLM calculates rice signals.
-
-The LLM onoy calculates the RICE signals for each feedbacks. It's the code that compute the Reach, Impact, and Confidence, as well as the strategic alignement.
+#### Rice signals calculation.
+For topics grouping feedbacks of nature "feature_request", the LLM calculates rice signals.
+However, it's the code that compute the Reach, Impact, and Confidence, as well as the strategic alignement.
 The code applies any personalized critera formula chosen by the tennant in "Paramètres".
 
-### Effort : this parameter of the RICE is computed separately for now, in the hope that we will be able to read from github speeific elements of the sAAS repository (the package.json or design system for examples) to fine-tune the effort required for development.
+#### Effort.
+This parameter of the RICE is computed separately for now, in the hope that we will be able to read from github speeific elements of the sAAS repository (the package.json or design system for examples) to fine-tune the effort required for development.
 
-### Redacting user stories.
+#### Redacting user stories.
 
 ## Issues tab: listening to customer feedback
 
